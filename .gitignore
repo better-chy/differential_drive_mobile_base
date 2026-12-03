@@ -1,0 +1,12 @@
+# Keil build products and IDE session files
+/Output/
+/Listing/
+/Project/**/Objects/
+*.uvguix.*
+*.uvgui.*
+.vscode/
+
+# Python environments and caches
+.venv/
+__pycache__/
+*.py[cod]
