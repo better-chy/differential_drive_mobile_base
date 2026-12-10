@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 
 DIRECTIONS = {"FWD": "前进", "REV": "后退", "LEFT": "左转", "RIGHT": "右转"}
+WHEEL_SIGNS = {"FWD": (1, 1), "REV": (-1, -1), "LEFT": (1, -1), "RIGHT": (-1, 1)}
 STOP_REPLY = re.compile(r"STP N([12]) (confirmed|unconfirmed)\.")
 
 
@@ -185,9 +186,11 @@ class ChassisControl(QWidget):
             return
         self.direction = direction
         self.status.setText(f"正在启动{DIRECTIONS[direction]}")
-        self.reply_timer.start()
+        self.reply_timer.start(1500)
         self.update_controls()
-        self.send(f"MOV {direction} {self.speed.value()}")
+        left, right = (sign * self.speed.value() for sign in WHEEL_SIGNS[direction])
+        self.drive_reply = f"DRV OK L={left} R={right} RPM"
+        self.send(f"DRV {left} {right}")
 
     def release(self, direction):
         if direction == self.direction:
@@ -201,19 +204,26 @@ class ChassisControl(QWidget):
         self.stop_confirmed = False
         self.stop_pending = {1, 2}
         self.stop_failed.clear()
-        self.status.setText("等待两台驱动器确认停车")
-        self.reply_timer.start()
+        self.status.setText("制动中")
+        self.reply_timer.start(2500)
         self.update_controls()
         self.send("STP")
 
     def reply_timeout(self):
         if self.stop_pending:
             self.stop_pending.clear()
-            self.status.setText("停车确认超时。可再次点击停车")
-            self.update_controls()
+            self.retry_brake("驱动器响应超时")
+        elif not self.stop_confirmed and self.port.isOpen():
+            self.stop()
         elif self.direction is not None:
             self.log.appendPlainText("启动确认超时")
             self.stop()
+
+    def retry_brake(self, reason):
+        self.status.setText(f"{reason}，自动重试制动")
+        if self.port.isOpen():
+            self.reply_timer.start(1200)
+        self.update_controls()
 
     def read_replies(self):
         self.received.extend(bytes(self.port.readAll()))
@@ -228,7 +238,7 @@ class ChassisControl(QWidget):
             self.received.clear()
 
     def handle_reply(self, line):
-        if self.direction is not None and line.startswith(f"MOV OK {self.direction} "):
+        if self.direction is not None and line == self.drive_reply:
             self.reply_timer.stop()
             self.keep_timer.start()
             self.send("KEEP", log=False)
@@ -247,10 +257,10 @@ class ChassisControl(QWidget):
                 self.reply_timer.stop()
                 self.stop_confirmed = not self.stop_failed
                 if self.stop_confirmed:
-                    self.status.setText("两台驱动器已确认停车")
+                    self.status.setText("已停车")
                 else:
                     nodes = "、".join(f"N{item}" for item in sorted(self.stop_failed))
-                    self.status.setText(f"{nodes} 停车未确认。可再次点击停车")
+                    self.retry_brake(f"{nodes} 制动异常")
                 self.update_controls()
 
     def changeEvent(self, event):

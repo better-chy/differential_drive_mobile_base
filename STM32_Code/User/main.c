@@ -11,6 +11,9 @@
 #include "bsp_uart.h" 
 #include "bsp_timer.h"
 #include "bsp_can.h"
+#if defined(SBUS_UART_DIAGNOSTIC) || defined(SBUS_CHASSIS_CONTROL)
+#include "SBUS/SBUS.h"
+#endif
 #ifdef JY901P_UART_DIAGNOSTIC
 #include "JY901P/JY901P.h"
 #include <stdio.h>
@@ -130,13 +133,20 @@ static void RunJY901PDiagnostic(void)
 
 int main(void)
 {
-#if defined(JY901P_UART_DIAGNOSTIC)
+#if defined(SBUS_UART_DIAGNOSTIC)
+    Initial_micros();
+    SBUS_RunDiagnostic();
+    return 0;
+#elif defined(JY901P_UART_DIAGNOSTIC)
     Initial_micros();
     RunJY901PDiagnostic();
     return 0;
 #elif defined(ZLAC8015D_SINGLE_WHEEL)
     Initial_micros();
     Init_Mick_GPIO();
+#ifdef SBUS_CHASSIS_CONTROL
+    SBUS_InitReceiver();
+#endif
     ZLAC8015D_RunWheelTest();
     return 0;
 #else

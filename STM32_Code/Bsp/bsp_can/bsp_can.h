@@ -79,6 +79,7 @@ static void CAN_NVIC_Config(CAN_TypeDef* CANx);
 static void CAN_Filter_Config(CAN_TypeDef* CANx);
 void CAN_Config(CAN_TypeDef* CANx);
 uint8_t CAN_ConfigPolling(CAN_TypeDef* CANx, uint32_t bitrate);
+uint8_t CAN_ConfigInterrupt(CAN_TypeDef* CANx, uint32_t bitrate);
 void Init_RxMes(CanRxMsg* RxMessage);
 void CAN_SetMsg(CanTxMsg* TxMessage,uint8_t *data_can,uint8_t data_num,uint32_t MSG_ID,uint8_t Ext,uint8_t RMT);                                 
 #endif

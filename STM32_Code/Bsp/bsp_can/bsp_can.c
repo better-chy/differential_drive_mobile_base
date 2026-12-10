@@ -253,5 +253,22 @@ uint8_t CAN_ConfigPolling(CAN_TypeDef* CANx, uint32_t bitrate)
     return CAN_InitStatus_Success;
 }
 
+/* Keep the current NVIC priority grouping used by the UART receivers. */
+uint8_t CAN_ConfigInterrupt(CAN_TypeDef* CANx, uint32_t bitrate)
+{
+    NVIC_InitTypeDef interrupt;
+
+    if (CAN_ConfigPolling(CANx, bitrate) != CAN_InitStatus_Success) {
+        return CAN_InitStatus_Failed;
+    }
+    interrupt.NVIC_IRQChannel = CANx == CAN1 ? CAN1_RX0_IRQn : CAN2_RX0_IRQn;
+    interrupt.NVIC_IRQChannelPreemptionPriority = 0u;
+    interrupt.NVIC_IRQChannelSubPriority = 0u;
+    interrupt.NVIC_IRQChannelCmd = ENABLE;
+    NVIC_Init(&interrupt);
+    CAN_ITConfig(CANx, CAN_IT_FMP0, ENABLE);
+    return CAN_InitStatus_Success;
+}
+
 /**************************END OF FILE************************************/
 

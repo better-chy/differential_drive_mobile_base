@@ -3,11 +3,14 @@
 #include "stm32f4xx.h"
 
 #define JY901P_ADDR_7BIT 0x50u
+#define JY901P_REG_AX 0x34u
 #define JY901P_REG_GX 0x37u
+#define JY901P_REG_GZ 0x39u
+#define JY901P_REG_HX 0x3Au
 #define JY901P_REG_ROLL 0x3Du
 #define JY901P_REG_YAW 0x3Fu
-#define JY901P_READ_BYTES (2u * (JY901P_REG_YAW - JY901P_REG_GX + 1u))
-#define JY901P_ANGLE_OFFSET (2u * (JY901P_REG_ROLL - JY901P_REG_GX))
+#define JY901P_READ_BYTES (2u * (JY901P_REG_YAW - JY901P_REG_AX + 1u))
+#define JY901P_ANGLE_OFFSET (2u * (JY901P_REG_ROLL - JY901P_REG_AX))
 #define I2C_TIMEOUT_US 10000u
 #define I2C_ERRORS (I2C_SR1_BERR | I2C_SR1_ARLO | I2C_SR1_AF | I2C_SR1_OVR)
 
@@ -79,14 +82,14 @@ static JY901P_Result AddressSensor(uint8_t direction, uint32_t started)
 
     I2C_Send7bitAddress(I2C1, JY901P_ADDR_7BIT << 1, direction);
     result = WaitForFlag(I2C_SR1_ADDR, started);
-    if (result == JY901P_OK) {
+    if (result == JY901P_OK && direction == I2C_Direction_Transmitter) {
         /* Reading SR2 after SR1 clears ADDR and releases SCL. */
         (void)I2C1->SR2;
     }
     return result;
 }
 
-static JY901P_Result ReadRegisters(uint8_t data[JY901P_READ_BYTES])
+static JY901P_Result ReadRegisters(uint8_t first_register, uint8_t *data, unsigned int length)
 {
     uint32_t started = micros();
     JY901P_Result result;
@@ -97,12 +100,13 @@ static JY901P_Result ReadRegisters(uint8_t data[JY901P_READ_BYTES])
         return JY901P_BUS_BUSY;
     }
 
+    I2C_NACKPositionConfig(I2C1, I2C_NACKPosition_Current);
     I2C_AcknowledgeConfig(I2C1, ENABLE);
     result = AddressSensor(I2C_Direction_Transmitter, started);
     if (result != JY901P_OK) {
         goto failed;
     }
-    I2C_SendData(I2C1, JY901P_REG_GX);
+    I2C_SendData(I2C1, first_register);
     result = WaitForFlag(I2C_SR1_BTF, started);
     if (result != JY901P_OK) {
         goto failed;
@@ -113,7 +117,25 @@ static JY901P_Result ReadRegisters(uint8_t data[JY901P_READ_BYTES])
     if (result != JY901P_OK) {
         goto failed;
     }
-    for (index = 0u; index < JY901P_READ_BYTES - 3u; ++index) {
+    if (length == 2u) {
+        /* RM0090 two-byte reception: select NACK on the next byte before
+         * clearing ADDR, then STOP while both bytes are buffered. */
+        I2C_AcknowledgeConfig(I2C1, DISABLE);
+        I2C_NACKPositionConfig(I2C1, I2C_NACKPosition_Next);
+        (void)I2C1->SR2;
+        result = WaitForFlag(I2C_SR1_BTF, started);
+        if (result != JY901P_OK) {
+            goto failed;
+        }
+        I2C_GenerateSTOP(I2C1, ENABLE);
+        data[0] = I2C_ReceiveData(I2C1);
+        data[1] = I2C_ReceiveData(I2C1);
+        I2C_NACKPositionConfig(I2C1, I2C_NACKPosition_Current);
+        I2C_AcknowledgeConfig(I2C1, ENABLE);
+        return JY901P_OK;
+    }
+    (void)I2C1->SR2;
+    for (index = 0u; index < length - 3u; ++index) {
         result = WaitForFlag(I2C_SR1_RXNE, started);
         if (result != JY901P_OK) {
             goto failed;
@@ -135,6 +157,7 @@ static JY901P_Result ReadRegisters(uint8_t data[JY901P_READ_BYTES])
     I2C_GenerateSTOP(I2C1, ENABLE);
     data[index++] = I2C_ReceiveData(I2C1);
     data[index] = I2C_ReceiveData(I2C1);
+    I2C_AcknowledgeConfig(I2C1, ENABLE);
     return JY901P_OK;
 
 failed:
@@ -145,6 +168,8 @@ failed:
     if (!WaitForIdle(micros())) {
         JY901P_Init();
     }
+    I2C_NACKPositionConfig(I2C1, I2C_NACKPosition_Current);
+    I2C_AcknowledgeConfig(I2C1, ENABLE);
     return result;
 }
 
@@ -156,16 +181,31 @@ static int16_t DecodeRegister(const uint8_t *bytes)
 JY901P_Result JY901P_ReadSample(JY901P_Sample *sample)
 {
     uint8_t data[JY901P_READ_BYTES];
-    JY901P_Result result = ReadRegisters(data);
+    JY901P_Result result = ReadRegisters(JY901P_REG_AX, data, sizeof(data));
     unsigned int axis;
 
     if (result != JY901P_OK) {
         return result;
     }
     for (axis = 0u; axis < 3u; ++axis) {
-        sample->gyro_raw[axis] = DecodeRegister(&data[2u * axis]);
+        sample->accel_raw[axis] = DecodeRegister(&data[2u * axis]);
+        sample->gyro_raw[axis] = DecodeRegister(&data[2u * (JY901P_REG_GX - JY901P_REG_AX + axis)]);
+        sample->mag_raw[axis] = DecodeRegister(&data[2u * (JY901P_REG_HX - JY901P_REG_AX + axis)]);
         sample->angle_raw[axis] = DecodeRegister(&data[JY901P_ANGLE_OFFSET + 2u * axis]);
     }
     sample->timestamp_us = micros();
+    return JY901P_OK;
+}
+
+JY901P_Result JY901P_ReadGyroZ(int16_t *raw_z, uint32_t *timestamp_us)
+{
+    uint8_t data[2];
+    JY901P_Result result = ReadRegisters(JY901P_REG_GZ, data, sizeof(data));
+
+    if (result != JY901P_OK) {
+        return result;
+    }
+    *raw_z = DecodeRegister(data);
+    *timestamp_us = micros();
     return JY901P_OK;
 }

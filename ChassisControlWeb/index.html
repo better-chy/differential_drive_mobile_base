@@ -1,0 +1,1204 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <title>底盘串口控制台</title>
+  <style>
+    :root {
+      --ink: #182a32;
+      --muted: #556970;
+      --line: #d8e0e3;
+      --teal: #00675e;
+      --teal-pale: #e4f3ef;
+      --red: #ac3536;
+      font-family: Inter, 'Microsoft YaHei', sans-serif;
+      color: var(--ink);
+      background: #f1f4f5;
+      font-synthesis: none;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; min-width: 280px; }
+    button, input { font: inherit; }
+    button {
+      display: inline-flex; align-items: center; justify-content: center;
+      gap: 8px; min-height: 40px; padding: 8px 15px;
+      border: 1px solid #c7d2d5; border-radius: 7px; background: white;
+      color: var(--ink); font-size: 14px; font-weight: 600; line-height: 1.3;
+      cursor: pointer; transition: background-color .12s, border-color .12s;
+    }
+    button:not(:disabled):hover { border-color: #83a3a4; background: #f0f6f5; }
+    button:disabled { cursor: default; border-color: #dce3e5; color: #76858b; background: #f5f7f8; }
+    button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
+      outline: 3px solid #168b83; outline-offset: 3px;
+    }
+    [hidden] { display: none !important; }
+    h1, h2, h3, p { margin: 0; }
+    .topbar { background: #fff; border-bottom: 1px solid var(--line); }
+    .wrap { width: min(1192px, calc(100% - 64px)); margin-inline: auto; }
+    .topbar .wrap { min-height: 92px; display: flex; align-items: center; gap: 15px; }
+    .brand-mark {
+      position: relative; display: grid; place-items: center; width: 43px; height: 43px;
+      flex: none; border-radius: 12px; color: #fff; background: #006b62;
+    }
+    .brand-mark::before {
+      content: ''; position: absolute; width: 15px; height: 23px; border: 1.8px solid currentColor;
+      border-radius: 4px;
+    }
+    .brand-mark::after {
+      content: ''; width: 3px; height: 7px; background: currentColor; border-radius: 2px;
+      transform: translate(-10px, -7px);
+      box-shadow: 0 14px currentColor, 20px 0 currentColor, 20px 14px currentColor;
+    }
+    h1 { font-size: clamp(21px, 3vw, 27px); line-height: 1.25; letter-spacing: -.045em; }
+    main.wrap { padding-block: 28px 36px; }
+    .card { background: white; border: 1px solid var(--line); border-radius: 12px; }
+    .serial-card {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+      gap: 15px 24px; padding: 19px 22px; margin-bottom: 18px;
+    }
+    .serial-main { display: flex; gap: 14px; align-items: center; min-width: 0; }
+    .port-icon {
+      width: 42px; height: 42px; border: 1px solid #cbe3de; border-radius: 10px;
+      background: #eef8f5; color: var(--teal); display: grid; place-items: center; flex: none;
+    }
+    .port-icon::before {
+      content: ''; width: 21px; height: 13px; border: 2px solid currentColor; border-radius: 3px 3px 5px 5px;
+      background: repeating-linear-gradient(to right, transparent 0 2px, currentColor 2px 4px, transparent 4px 6px)
+                  center / 14px 2px no-repeat;
+    }
+    .serial-title { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .serial-title h2 { font-size: 17px; }
+    .status {
+      display: inline-flex; gap: 6px; align-items: center; border-radius: 100px;
+      padding: 4px 9px; background: #edf1f2; color: #4e6268;
+      font-size: 12px; font-weight: 600; line-height: 1.3;
+    }
+    .status::before { content: ''; background: currentColor; width: 6px; height: 6px; border-radius: 50%; flex: none; }
+    .status.connected, .status.active, .status[data-state="connected"], .status[data-state="active"] {
+      color: #006c5f; background: var(--teal-pale);
+    }
+    .status.error, .status[data-state="error"] { color: #a33132; background: #fbebea; }
+    #connection-detail { color: var(--muted); font-size: 13px; line-height: 1.55; margin-top: 3px; overflow-wrap: anywhere; }
+    .serial-actions, .log-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .primary { background: var(--teal); border-color: var(--teal); color: white; }
+    .primary:not(:disabled):hover { color: white; background: #00564f; border-color: #00564f; }
+    #support-message {
+      margin-bottom: 18px; padding: 12px 16px; border: 1px solid #e5ca90; border-radius: 8px;
+      background: #fff8e8; color: #735019; font-size: 14px; line-height: 1.6;
+    }
+    .workbench { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); align-items: stretch; gap: 18px; }
+    .panel { min-width: 0; overflow: hidden; }
+    .panel-head {
+      min-height: 72px; padding: 16px 22px; border-bottom: 1px solid var(--line);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .panel-head h2 { font-size: 20px; line-height: 1.4; letter-spacing: -.035em; }
+    .control-body { padding: 21px 22px 19px; }
+    .speed-line { display: flex; align-items: center; gap: 14px; }
+    .speed-line label { font-size: 14px; font-weight: 650; flex: none; }
+    .range-wrap { flex: 1; display: flex; align-items: center; min-width: 25px; }
+    #speed-range { width: 100%; margin: 0; accent-color: var(--teal); min-height: 32px; }
+    .speed-number {
+      display: flex; align-items: center; border: 1px solid #bdcbce; border-radius: 6px;
+      background: #fbfcfc; padding-right: 8px; gap: 2px;
+    }
+    #speed-input {
+      width: 52px; padding: 5px 2px 5px 7px; height: 34px; color: var(--ink);
+      text-align: center; background: transparent; border: 0; font-weight: 600;
+    }
+    .unit { font-size: 11px; color: var(--muted); }
+    .control-body { container-type: inline-size; }
+    .drive-controls {
+      display: grid; justify-content: center; align-items: center; justify-items: center;
+      gap: 16px; padding-block: 18px 14px;
+    }
+    .joystick-field {
+      display: grid; grid-template-columns: 2em minmax(0, 246px) 2em;
+      grid-template-rows: auto 1fr auto; align-items: center; justify-items: center;
+      gap: 5px; max-width: 100%; color: var(--muted); font-size: 13px; font-weight: 600;
+      user-select: none; -webkit-user-select: none;
+    }
+    .stick-front { grid-area: 1 / 2; }
+    .stick-left { grid-area: 2 / 1; }
+    .stick-right { grid-area: 2 / 3; }
+    .stick-back { grid-area: 3 / 2; }
+    #joystick-base {
+      position: relative; grid-area: 2 / 2; display: grid; place-items: center;
+      width: 100%; aspect-ratio: 1; border: 2px solid #9eBAB5; border-radius: 50%;
+      background:
+        radial-gradient(circle, transparent 42%, #cadbd7 42.4%, transparent 43.3%),
+        radial-gradient(circle, transparent 60%, #d0deda 60.4%, transparent 61.3%),
+        linear-gradient(to right, transparent calc(50% - .6px), #bdcfcb 50%, transparent calc(50% + .6px)),
+        linear-gradient(to bottom, transparent calc(50% - .6px), #bdcfcb 50%, transparent calc(50% + .6px)),
+        #f0f6f4;
+      box-shadow: inset 0 0 0 5px #e2ebe8, inset 0 1px 8px #203e361a;
+      touch-action: none; cursor: grab; -webkit-tap-highlight-color: transparent;
+    }
+    #joystick-base:active { cursor: grabbing; }
+    #joystick-base[aria-disabled="true"] { cursor: default; }
+    #joystick-knob {
+      display: grid; place-items: center; width: 26%; aspect-ratio: 1; border-radius: 50%;
+      pointer-events: none; background: linear-gradient(150deg, #318980, #006058);
+      border: 1px solid #005b54; box-shadow: inset 0 2px 2px #ffffff4a, 0 3px 7px #183f3738;
+      transform: translate(var(--stick-x, 0px), var(--stick-y, 0px));
+    }
+    #joystick-knob::before {
+      content: ''; width: 41%; aspect-ratio: 1; border: 1px solid #ffffff5c; border-radius: 50%;
+    }
+    #joystick-base[aria-disabled="true"] #joystick-knob { background: #788d8b; border-color: #647977; }
+    .drive-readout {
+      display: grid; grid-template-columns: 1fr 1fr; width: min(100%, 308px);
+      column-gap: 12px; row-gap: 10px;
+    }
+    .wheel-target { padding-left: 10px; border-left: 2px solid #b7d3cd; }
+    .wheel-target span { display: block; color: var(--muted); font-size: 13px; }
+    .wheel-target output {
+      color: var(--teal); font: 600 25px/1.4 ui-monospace, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .wheel-target small { color: var(--muted); font-size: 11px; margin-left: 4px; }
+    @container (min-width: 460px) {
+      .drive-controls { grid-template-columns: auto minmax(110px, 135px); gap: 24px; }
+      .drive-readout { grid-template-columns: 1fr; gap: 15px; }
+    }
+    #stop-button {
+      grid-column: 1 / -1; width: 100%; min-height: 44px; background: var(--red);
+      color: white; border-color: var(--red); border-radius: 8px; font-size: 15px; touch-action: manipulation;
+    }
+    #stop-button:not(:disabled):hover { background: #942a2c; border-color: #942a2c; }
+    #stop-button:disabled { color: #fff; background: #a85d60; border-color: #a85d60; }
+    .stop-symbol { width: 12px; height: 12px; border-radius: 2px; background: currentColor; }
+    .control-hint { text-align: center; font-size: 13px; line-height: 1.7; color: var(--muted); }
+    .keys { text-align: center; font-size: 12px; line-height: 1.8; color: var(--muted); margin-top: 4px; }
+    kbd { font: 11px/1.2 ui-monospace, Consolas, monospace; margin: 0 1px; background: #f6f8f8; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3px; padding: 1px 4px; }
+    .nodes { padding: 16px 22px 18px; border-top: 1px solid var(--line); background: #fcfdfd; }
+    .nodes-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .nodes h3 { font-size: 14px; }
+    .small { min-height: 30px; font-size: 12px; padding: 5px 10px; }
+    .node-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .node {
+      display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between;
+      gap: 3px 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px;
+      font-size: 12px; background: white;
+    }
+    .node b { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+    .node span { color: var(--muted); overflow-wrap: anywhere; }
+    .terminal { display: flex; flex-direction: column; }
+    .terminal-body { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 18px 20px 20px; }
+    .monitor {
+      flex: 1; display: flex; flex-direction: column; min-height: 220px; border-radius: 8px;
+      background: #15272d; color: #dfedee; overflow: hidden; border: 1px solid #1b3238;
+    }
+    .monitor-head {
+      display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #34474d;
+      background: #1d3138; color: #c6dcda; padding: 9px 12px; min-height: 35px;
+      font: 12px/1.4 ui-monospace, Consolas, 'Microsoft YaHei', monospace;
+    }
+    .terminal-mark { font-weight: 700; color: #80d9c8; }
+    #serial-info { overflow-wrap: anywhere; }
+    #log {
+      flex: 1; height: 0; min-height: 150px; overflow: auto; overscroll-behavior: contain;
+      padding: 13px 12px; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-color: #577374 #15272d;
+      font: 12px/1.75 ui-monospace, Consolas, 'Microsoft YaHei', monospace;
+    }
+    #log:empty::before { content: '连接串口后，此处显示收发记录。'; color: #a4b7bc; }
+    #command-form { display: flex; flex-direction: column; gap: 7px; padding-top: 16px; }
+    #command-form label { font-size: 13px; font-weight: 650; }
+    .command-line { display: flex; align-items: stretch; gap: 8px; }
+    #command-input {
+      flex: 1; min-width: 0; border: 1px solid #bbcacc; border-radius: 6px;
+      padding: 7px 10px; font: 13px/1.4 ui-monospace, Consolas, monospace; color: var(--ink);
+    }
+    #command-input:disabled { background: #f5f7f8; border-color: #dce3e5; }
+    #command-input::placeholder { color: #6c8085; opacity: 1; }
+    .status, .small, .node, .node b, .keys, .control-hint,
+    #connection-detail, #command-form label { font-size: 14px; }
+    #log { font-size: 14px; }
+    #command-input { font-size: 14px; }
+    .log-line.tx { color: #8be0cc; }
+    .log-line.error, .node span[data-state="error"] { color: #ed9e9e; }
+    .node span[data-state="error"] { color: #a33132; }
+    .node span[data-state="active"] { color: #006c5f; }
+    @media (max-width: 850px) {
+      .wrap { width: calc(100% - 36px); }
+      .workbench { grid-template-columns: minmax(0, 1fr) minmax(0, .95fr); gap: 12px; }
+      .panel-head, .control-body, .nodes { padding-inline: 15px; }
+      .terminal-body { padding-inline: 13px; }
+      .serial-card { padding-inline: 15px; }
+      .log-actions { gap: 4px; }
+    }
+    @media (max-width: 690px) {
+      .wrap { width: min(520px, calc(100% - 24px)); }
+      .topbar .wrap { min-height: 72px; gap: 10px; }
+      .brand-mark { width: 37px; height: 37px; border-radius: 9px; }
+      main.wrap { padding-block: 14px 24px; }
+      .serial-card { margin-bottom: 12px; gap: 12px; }
+      .workbench { grid-template-columns: minmax(0, 1fr); }
+      .panel-head { min-height: 58px; padding-block: 12px; }
+      .panel-head h2 { font-size: 18px; }
+      .monitor { min-height: 260px; }
+      #log { flex: none; min-height: 0; height: 225px; }
+    }
+    @media (max-width: 375px) {
+      .wrap { width: calc(100% - 16px); }
+      .control-body, .nodes, .terminal-body { padding-inline: 11px; }
+      .serial-main { gap: 8px; }
+      .speed-line { gap: 8px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; }
+    }
+    .imu-panel { margin:16px 0; }
+    .imu-body { display:flex; flex-wrap:wrap; align-items:center; gap:12px 24px; padding:12px 20px; }
+    #imu-view { width:min(100%,340px); height:auto; background:#f1f6f5; border-radius:10px; }
+    #imu-values { font-variant-numeric:tabular-nums; font-weight:650; }
+    .imu-body table { border-spacing:0; font-variant-numeric:tabular-nums; }
+    .imu-body th, .imu-body td { padding:3px 8px; text-align:right; }
+    .imu-body th:first-child { text-align:left; }
+    .current-readings, .speed-readings { display:flex; flex-wrap:wrap; gap:6px 16px; margin-block:10px; font-variant-numeric:tabular-nums; }
+    .current-readings output, .speed-readings output { display:inline-block; min-width:3.5em; text-align:right; font-weight:650; }
+
+    .rotate-tip { display:none; }
+    @media (orientation:portrait) and (max-width:690px) {
+      .rotate-tip { display:block; margin-bottom:10px; color:var(--muted); font-size:14px; }
+      .drive-controls { padding-block:12px; }
+    }
+    @media (orientation:landscape) and (max-height:600px) {
+      body { padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-right); }
+      .topbar { display:none; }
+      main.wrap { width:calc(100% - 20px); padding-block:6px max(12px,env(safe-area-inset-bottom)); }
+      .serial-card { gap:6px 12px; margin-bottom:6px; padding:5px 12px; }
+      .serial-main { flex:1; }
+      .serial-main > div { min-width:0; }
+      .port-icon { display:none; }
+      #connection-detail { font-size:12px; line-height:1.25; }
+      .serial-actions button, #stop-button { min-height:44px; }
+      .workbench { grid-template-columns:minmax(0,1fr); gap:10px; }
+      .panel-head { min-height:34px; padding:4px 14px; }
+      .panel-head h2 { font-size:17px; }
+      .control-body {
+        display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+        grid-template-areas:'stick speed' 'stick readout';
+        align-items:center; align-content:center; gap:5px 16px; padding:5px 16px;
+      }
+      .drive-controls { display:contents; }
+      .joystick-field {
+        grid-area:stick; justify-self:center; gap:2px;
+        grid-template-columns:2em minmax(0,clamp(100px,43vh,245px)) 2em;
+      }
+      .speed-line { grid-area:speed; align-self:end; gap:6px; flex-wrap:wrap; }
+      .drive-readout { grid-area:readout; align-self:start; width:100%; grid-template-columns:1fr 1fr; gap:6px; }
+      #stick-keys, #stick-hint { display:none; }
+      #stop-button { min-height:48px; }
+      .nodes { padding:6px 14px; }
+      .monitor { min-height:180px; }
+      #log { flex:none; height:150px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <h1>底盘串口控制台</h1>
+    </div>
+  </header>
+  <main class="wrap">
+    <p id="support-message" role="alert" hidden></p>
+    <section class="card serial-card" aria-labelledby="serial-heading">
+      <div class="serial-main">
+        <span class="port-icon" aria-hidden="true"></span>
+        <div>
+          <div class="serial-title">
+            <h2 id="serial-heading">串口连接</h2>
+            <span id="connection-status" class="status" role="status">未连接</span>
+          </div>
+          <p id="connection-detail">连接 UART4 / H2，连续摇杆需配套支持 DRV 的固件。</p>
+        </div>
+      </div>
+      <div class="serial-actions">
+        <button id="connect-button" type="button" class="primary">选择串口</button>
+        <button id="disconnect-button" type="button" disabled>断开</button>
+      </div>
+    </section>
+
+    <p class="rotate-tip">将手机横过来，可同时操作摇杆和停车键。</p>
+    <div class="workbench">
+      <section id="control-panel" class="card panel" aria-labelledby="control-heading">
+        <div class="panel-head">
+          <h2 id="control-heading">运动控制</h2>
+          <span id="motion-status" class="status" role="status">待连接</span>
+        </div>
+        <div class="control-body">
+          <div class="speed-line">
+            <label for="speed-input">满杆轮速上限</label>
+            <div class="range-wrap">
+              <input type="range" id="speed-range" min="1" max="300" step="1" value="20" aria-label="满杆轮速上限，单位 RPM" disabled>
+            </div>
+            <div class="speed-number">
+              <input type="number" id="speed-input" min="1" max="300" step="1" value="20" aria-describedby="speed-unit" disabled>
+              <span class="unit" id="speed-unit">RPM</span>
+            </div>
+          </div>
+          <div class="drive-controls">
+            <div class="joystick-field">
+              <span class="stick-front" aria-hidden="true">前进</span>
+              <span class="stick-left" aria-hidden="true">左转</span>
+              <div id="joystick-base" role="group" aria-label="底盘摇杆" aria-disabled="true"
+                   aria-describedby="stick-hint stick-keys" tabindex="0">
+                <span id="joystick-knob" aria-hidden="true"></span>
+              </div>
+              <span class="stick-right" aria-hidden="true">右转</span>
+              <span class="stick-back" aria-hidden="true">后退</span>
+            </div>
+            <div class="drive-readout">
+              <div class="wheel-target">
+                <span id="left-target-label">左轮目标</span>
+                <output id="left-target" aria-labelledby="left-target-label" aria-live="off">0</output><small>RPM</small>
+              </div>
+              <div class="wheel-target">
+                <span id="right-target-label">右轮目标</span>
+                <output id="right-target" aria-labelledby="right-target-label" aria-live="off">0</output><small>RPM</small>
+              </div>
+              <button id="stop-button" type="button" aria-keyshortcuts="Space" disabled>
+                <span class="stop-symbol" aria-hidden="true"></span>停车
+              </button>
+            </div>
+          </div>
+          <p id="stick-hint" class="control-hint">拖动摇杆控制方向和速度，松手回中停车。</p>
+          <p id="stick-keys" class="keys"><kbd>WASD</kbd> 或方向键控制，<kbd>空格</kbd> 停车</p>
+        </div>
+        <div class="nodes">
+          <div class="nodes-head">
+            <h3>驱动器状态</h3>
+            <button id="status-button" type="button" class="small" disabled>查询状态</button>
+          </div>
+          <div class="node-list" aria-live="polite">
+            <div class="node"><b>N1</b><span id="node1-status">待连接</span></div>
+            <div class="node"><b>N2</b><span id="node2-status">待连接</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card panel terminal" aria-labelledby="terminal-heading">
+        <div class="panel-head">
+          <h2 id="terminal-heading">串口终端</h2>
+          <div class="log-actions">
+            <button id="download-log-button" type="button" class="small" disabled>导出日志</button>
+            <button id="clear-log-button" type="button" class="small" disabled>清空</button>
+          </div>
+        </div>
+        <div class="terminal-body">
+          <div class="monitor">
+            <div class="monitor-head">
+              <span class="terminal-mark" aria-hidden="true">&gt;_</span>
+              <span id="serial-info">115200 baud · 8N1</span>
+            </div>
+            <div id="log" role="log" aria-label="串口收发日志" aria-live="polite" tabindex="0"></div>
+          </div>
+          <form id="command-form" autocomplete="off">
+            <label for="command-input">串口命令</label>
+            <div class="command-line">
+              <input id="command-input" type="text" placeholder="STA / STP / JOG 1L 5 0.5" spellcheck="false" autocomplete="off" disabled>
+              <button id="send-command-button" type="submit" class="primary" disabled>发送</button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </div>
+    <section class="card panel imu-panel" aria-labelledby="imu-heading">
+      <div class="panel-head"><h2 id="imu-heading">九轴 IMU 三维姿态</h2><span id="imu-state" class="status">等待串口连接</span></div>
+      <div class="imu-body">
+        <canvas id="imu-view" width="540" height="290" aria-label="传感器三维模型和随动 XYZ 轴"></canvas>
+        <div><p id="imu-values">横滚 —　俯仰 —　航向 —</p>
+          <table aria-label="九轴传感器读数"><thead><tr><th>测量</th><th>X</th><th>Y</th><th>Z</th></tr></thead>
+            <tbody id="imu-axes"></tbody></table>
+          <div class="current-readings" role="group" aria-label="四路电机电流">
+            <span>电机电流</span>
+            <span>1L <output id="current-1l" aria-label="驱动器一左电机电流">—</output> A</span>
+            <span>1R <output id="current-1r" aria-label="驱动器一右电机电流">—</output> A</span>
+            <span>2L <output id="current-2l" aria-label="驱动器二左电机电流">—</output> A</span>
+            <span>2R <output id="current-2r" aria-label="驱动器二右电机电流">—</output> A</span>
+          </div>
+          <div class="speed-readings" role="group" aria-label="四路编码器实际轮速">
+            <span>编码器轮速</span>
+            <span>1L <output id="speed-1l" aria-label="驱动器一左电机实际轮速">—</output> RPM</span>
+            <span>1R <output id="speed-1r" aria-label="驱动器一右电机实际轮速">—</output> RPM</span>
+            <span>2L <output id="speed-2l" aria-label="驱动器二左电机实际轮速">—</output> RPM</span>
+            <span>2R <output id="speed-2r" aria-label="驱动器二右电机实际轮速">—</output> RPM</span>
+          </div>
+          <p>未固定时可手持观察。网格为参考平面，XYZ 随模块转动。</p>
+          <label><input type="checkbox" id="imu-arm" disabled> 启用原地转向模式（轮速 80%，需姿态在线）</label>
+
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="imu.js"></script>
+  <script id="controller-script">
+    'use strict';
+
+    const REPLY_TIMEOUT_MS = 1500;
+    const KEEPALIVE_MS = 100;
+
+    class ChassisController {
+      constructor() {
+        const element = id => document.getElementById(id);
+        this.ui = {
+          connect: element('connect-button'), disconnect: element('disconnect-button'),
+          stop: element('stop-button'), status: element('status-button'),
+          speed: element('speed-input'), range: element('speed-range'),
+          connection: element('connection-status'), detail: element('connection-detail'),
+          motion: element('motion-status'), support: element('support-message'),
+          log: element('log'), clear: element('clear-log-button'),
+          download: element('download-log-button'), form: element('command-form'),
+          command: element('command-input'), send: element('send-command-button'),
+          nodes: [element('node1-status'), element('node2-status')],
+          current: ['1l', '1r', '2l', '2r'].map(wheel => element('current-' + wheel)),
+          actualSpeed: ['1l', '1r', '2l', '2r'].map(wheel => element('speed-' + wheel)),
+          stick: element('joystick-base'), knob: element('joystick-knob'),
+          left: element('left-target'), right: element('right-target')
+        };
+        this.connected = false;
+        this.connecting = false;
+        this.closing = false;
+        this.failureHandled = false;
+        this.port = null;
+        this.writer = null;
+        this.reader = null;
+        this.readTask = null;
+        this.closeTask = null;
+        this.writeQueue = Promise.resolve();
+        this.connectionVersion = 0;
+        this.motionVersion = 0;
+        this.phase = 'disconnected';
+        this.target = [0, 0];
+        this.sentTarget = null;
+        this.sentTurnRate = null;
+        this.awaitingDriveReply = null;
+        this.awaitingDriveCommand = null;
+        this.driveSentAt = 0;
+        this.lastStopSent = -Infinity;
+        this.stickX = this.stickY = 0;
+        this.pendingStops = new Set();
+        this.brakeDetails = new Map();
+        this.receiveBuffer = '';
+        this.logLines = [];
+        this.keepTimer = null;
+        this.replyTimer = null;
+        this.jogTimer = null;
+        this.heldPointer = null;
+        this.heldKeys = new Set();
+        this.supported = 'serial' in navigator && window.isSecureContext;
+        this.imu = new ImuView();
+        this.imuCommand = 'IMU9';
+        this.requested = [0, 0];
+        this.feedbackTurn = false;
+        this.turnRateTarget = 0;
+        this.lastImuRequest = -Infinity;
+        this.lastCurrentReceived = -Infinity;
+        this.lastSpeedReceived = -Infinity;
+        setInterval(() => this.serviceImu(), 100);
+        this.bindEvents();
+        if (!this.supported) {
+          this.ui.support.hidden = false;
+          this.ui.support.textContent = '请用桌面版 Edge 或 Chrome 打开本地 HTML 文件，浏览器需要支持 Web Serial 串口访问。';
+        }
+        this.updateControls();
+      }
+
+      bindEvents() {
+        this.ui.connect.addEventListener('click', () => this.connect());
+        this.ui.disconnect.addEventListener('click', () => this.disconnect());
+        this.ui.stop.addEventListener('click', () => this.stop());
+        this.ui.status.addEventListener('click', () => this.sendCommand('STA'));
+        this.ui.form.addEventListener('submit', async event => {
+          event.preventDefault();
+          if (await this.sendCommand(this.ui.command.value)) this.ui.command.value = '';
+        });
+        this.ui.range.addEventListener('input', () => { this.ui.speed.value = this.ui.range.value; });
+        this.ui.speed.addEventListener('input', () => {
+          if (this.ui.speed.checkValidity()) this.ui.range.value = this.ui.speed.value;
+        });
+        this.ui.clear.addEventListener('click', () => {
+          this.logLines = [];
+          this.ui.log.replaceChildren();
+          this.updateControls();
+        });
+        this.ui.download.addEventListener('click', () => {
+          const url = URL.createObjectURL(new Blob([this.logLines.join('\r\n')], { type: 'text/plain;charset=utf-8' }));
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = 'chassis-' + new Date().toISOString().replace(/[:.]/g, '-') + '.txt';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        });
+        const pointerPosition = event => {
+          const bounds = this.ui.stick.getBoundingClientRect();
+          const radius = this.stickRadius();
+          this.setJoystick((event.clientX - bounds.left - bounds.width / 2) / radius,
+            (event.clientY - bounds.top - bounds.height / 2) / radius);
+        };
+        this.ui.stick.addEventListener('pointerdown', event => {
+          if (event.button !== 0 || this.heldPointer !== null || this.heldKeys.size || !this.canSteer()) return;
+          event.preventDefault();
+          this.heldPointer = event.pointerId;
+          this.ui.stick.focus({ preventScroll: true });
+          this.ui.stick.setPointerCapture(event.pointerId);
+          pointerPosition(event);
+        });
+        this.ui.stick.addEventListener('pointermove', event => {
+          if (this.heldPointer !== event.pointerId) return;
+          event.preventDefault();
+          pointerPosition(event);
+        });
+        const releasePointer = event => {
+          if (this.heldPointer === event.pointerId) this.releaseMotion();
+        };
+        window.addEventListener('pointerup', releasePointer);
+        window.addEventListener('pointercancel', releasePointer);
+        this.ui.stick.addEventListener('lostpointercapture', releasePointer);
+        this.ui.stick.addEventListener('contextmenu', event => event.preventDefault());
+        const directionKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
+        window.addEventListener('keydown', event => {
+          const typing = event.target.closest('input, textarea, [contenteditable="true"]');
+          if (event.code === 'Space' && (!typing || this.ownsMotion())) {
+            event.preventDefault();
+            if (!event.repeat) this.stop();
+            return;
+          }
+          if (typing || event.ctrlKey || event.altKey || event.metaKey) return;
+          if (!directionKeys.has(event.code)) return;
+          event.preventDefault();
+          if (event.repeat || this.heldPointer !== null || !this.canSteer()) return;
+          this.heldKeys.add(event.code);
+          this.applyKeyboard();
+        });
+        window.addEventListener('keyup', event => {
+          if (!this.heldKeys.delete(event.code)) return;
+          event.preventDefault();
+          if (this.heldKeys.size) this.applyKeyboard();
+          else this.releaseMotion();
+        });
+        const releasePage = () => {
+          this.releaseMotion('页面失去焦点，正在制动');
+        };
+        window.addEventListener('blur', releasePage);
+        window.addEventListener('pagehide', releasePage);
+        document.addEventListener('visibilitychange', () => { if (document.hidden) releasePage(); });
+        window.addEventListener('resize', () => this.renderJoystick());
+        if ('serial' in navigator) {
+          navigator.serial.addEventListener('disconnect', event => {
+            if (event.target === this.port || event.port === this.port) this.transportFailed('串口设备已断开');
+          });
+        }
+      }
+
+      ownsMotion() {
+        return ['starting', 'moving', 'jogging'].includes(this.phase);
+      }
+
+      canSteer() {
+        return this.connected && !this.closing &&
+          ['idle', 'starting', 'moving'].includes(this.phase);
+      }
+
+      stickRadius() {
+        return Math.max(1, (this.ui.stick.clientWidth - this.ui.knob.offsetWidth) / 2 - 5);
+      }
+
+      renderJoystick() {
+        const radius = this.stickRadius();
+        this.ui.stick.style.setProperty('--stick-x', this.stickX * radius + 'px');
+        this.ui.stick.style.setProperty('--stick-y', this.stickY * radius + 'px');
+        this.ui.left.textContent = this.target[0];
+        this.ui.right.textContent = this.target[1];
+      }
+
+      applyKeyboard() {
+        const has = (first, second) => this.heldKeys.has(first) || this.heldKeys.has(second);
+        this.setJoystick(Number(has('KeyD', 'ArrowRight')) - Number(has('KeyA', 'ArrowLeft')),
+          Number(has('KeyS', 'ArrowDown')) - Number(has('KeyW', 'ArrowUp')));
+      }
+
+      updateControls() {
+        const idle = this.connected && !this.closing && this.phase === 'idle';
+        this.ui.connect.disabled = !this.supported || this.connected || this.connecting || this.closing;
+        this.ui.disconnect.disabled = !this.connected || this.closing;
+        this.ui.stop.disabled = !this.connected || this.closing;
+        this.ui.status.disabled = !idle;
+        this.syncImuControls();
+        this.ui.speed.disabled = !idle;
+        this.ui.range.disabled = !idle;
+        this.ui.command.disabled = !this.connected || this.closing;
+        this.ui.send.disabled = !this.connected || this.closing;
+        this.ui.clear.disabled = this.logLines.length === 0;
+        this.ui.download.disabled = this.logLines.length === 0;
+        this.ui.connection.textContent = this.connecting ? '连接中' : this.connected ? '已连接' : '未连接';
+        this.ui.connection.dataset.state = this.connected ? 'connected' : '';
+        this.ui.stick.setAttribute('aria-disabled', String(!this.canSteer()));
+      }
+
+      setMotion(text, state = '') {
+        this.ui.motion.textContent = text;
+        this.ui.motion.dataset.state = state;
+        this.updateControls();
+      }
+
+      setNode(node, text, state = '') {
+        this.ui.nodes[node - 1].textContent = text;
+        this.ui.nodes[node - 1].dataset.state = state;
+      }
+
+      log(kind, text) {
+        const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+        const line = `${time}  ${kind === 'tx' ? '发送' : kind === 'rx' ? '接收' : '提示'}  ${text}`;
+        this.logLines.push(line);
+        const row = document.createElement('div');
+        row.className = 'log-line ' + kind;
+        row.textContent = line;
+        this.ui.log.append(row);
+        if (this.logLines.length > 500) {
+          this.logLines.shift();
+          this.ui.log.firstElementChild.remove();
+        }
+        this.ui.log.scrollTop = this.ui.log.scrollHeight;
+        this.ui.clear.disabled = false;
+        this.ui.download.disabled = false;
+      }
+
+      async connect() {
+        if (!this.supported || this.connected || this.connecting || this.closing) return;
+        this.connecting = true;
+        this.updateControls();
+        let port;
+        try {
+          port = await navigator.serial.requestPort();
+          await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: 'none', flowControl: 'none' });
+          this.port = port;
+          this.writer = port.writable.getWriter();
+          this.connected = true;
+          this.failureHandled = false;
+          this.receiveBuffer = '';
+          this.writeQueue = Promise.resolve();
+          this.connectionVersion++;
+          this.imuCommand = 'IMU9';
+          this.clearCurrent();
+          this.clearSpeed();
+          this.ui.detail.textContent = 'UART4 / H2 · 115200 baud · 8N1';
+          this.log('info', '串口已连接，正在连接驱动器。');
+          this.readTask = this.readLoop(port, this.connectionVersion);
+          await this.stop('连接中');
+        } catch (error) {
+          if (this.connected) {
+            await this.transportFailed('串口初始化失败 ' + error.message);
+          } else {
+            if (port?.readable) await port.close().catch(() => {});
+            const message = error.name === 'NotFoundError' ? '已取消串口选择' : '连接失败 ' + error.message;
+            this.ui.detail.textContent = message;
+            this.log('error', message);
+          }
+        } finally {
+          this.connecting = false;
+          this.updateControls();
+        }
+      }
+
+      async readLoop(port, version) {
+        let decoder = new TextDecoder();
+        let discardLine = false;
+        let reason = '串口接收已结束';
+        while (this.connected && !this.closing && version === this.connectionVersion && port.readable) {
+          const readable = port.readable;
+          let reader;
+          try {
+            reader = readable.getReader();
+          } catch (error) {
+            reason = '串口读取初始化失败 ' + error.name + ' ' + error.message;
+            break;
+          }
+          this.reader = reader;
+          let readFailure = null;
+          try {
+            while (this.connected && !this.closing && version === this.connectionVersion) {
+              let packet;
+              try {
+                packet = await reader.read();
+              } catch (error) {
+                readFailure = error;
+                break;
+              }
+              if (packet.done) break;
+              let text = decoder.decode(packet.value, { stream: true });
+              if (discardLine) {
+                const boundary = text.search(/[\r\n]/);
+                if (boundary < 0) continue;
+                text = text.slice(boundary + 1);
+                discardLine = false;
+              }
+              this.receiveData(text);
+            }
+          } catch (error) {
+            reason = '接收数据处理失败 ' + error.name + ' ' + error.message;
+          } finally {
+            reader.releaseLock();
+            if (this.reader === reader) this.reader = null;
+          }
+          if (readFailure) {
+            if (this.connected && !this.closing && version === this.connectionVersion &&
+                port.readable && port.readable !== readable) {
+              decoder = new TextDecoder();
+              this.receiveBuffer = '';
+              discardLine = true;
+              this.log('info', '串口接收恢复 ' + readFailure.name + ' ' + readFailure.message);
+              continue;
+            }
+            reason = '串口接收失败 ' + readFailure.name + ' ' + readFailure.message;
+          }
+          break;
+        }
+        if (this.connected && !this.closing && version === this.connectionVersion) {
+          queueMicrotask(() => this.transportFailed(reason));
+        }
+      }
+
+      receiveData(text) {
+        const lines = (this.receiveBuffer + text).split(/[\r\n]/);
+        this.receiveBuffer = lines.pop();
+        for (const raw of lines) {
+          const line = raw.trim();
+          if (line === 'CUR1' || line.startsWith('CUR1 ')) {
+            this.lastCurrentReceived = this.receiveWheelTelemetry(line, this.ui.current, 16);
+          } else if (line === 'SPD1' || line.startsWith('SPD1 ')) {
+            this.lastSpeedReceived = this.receiveWheelTelemetry(line, this.ui.actualSpeed, 32);
+          } else if (line.startsWith('IMU1 ') || line.startsWith('IMU9 ')) {
+            if (this.feedbackTurn && !this.imu.fresh()) this.loseImu('姿态数据超时');
+            if (!this.imu.accept(line)) this.loseImu('传感器读取失败');
+            else this.syncImuControls();
+          } else if (line) { this.log('rx', line); this.handleLine(line); }
+        }
+        if (this.receiveBuffer.length > 4096) {
+          this.receiveBuffer = '';
+          this.log('error', '接收行超过长度限制，已清空缓冲。');
+          if (this.ownsMotion()) this.stop();
+        }
+      }
+
+      syncImuControls() {
+        const idle = this.connected && this.phase === 'idle' && !this.closing;
+        this.imu.arm.disabled = !(idle && this.imu.fresh());
+      }
+
+      clearCurrent() {
+        this.lastCurrentReceived = -Infinity;
+        this.ui.current.forEach(cell => { cell.textContent = '—'; });
+      }
+
+      clearSpeed() {
+        this.lastSpeedReceived = -Infinity;
+        this.ui.actualSpeed.forEach(cell => { cell.textContent = '—'; });
+      }
+
+      receiveWheelTelemetry(line, cells, bits) {
+        const fields = line.split(/\s+/);
+        const [stamp, mask, ...raw] = fields.slice(1).map(Number);
+        const limit = 2 ** (bits - 1);
+        if (fields.length !== 7 || !fields.slice(1).every(value => /^-?\d+$/.test(value)) ||
+            stamp < 0 || stamp > 0xffffffff || mask < 0 || mask > 15 ||
+            raw.some(value => value < -limit || value >= limit)) {
+          cells.forEach(cell => { cell.textContent = '—'; });
+          return -Infinity;
+        }
+        cells.forEach((cell, wheel) => {
+          cell.textContent = mask & (1 << wheel) ? (raw[wheel] / 10).toFixed(1) : '—';
+        });
+        return performance.now();
+      }
+
+      loseImu(reason) {
+        if (this.feedbackTurn && this.ownsMotion()) this.stop(reason + '，正在制动');
+        this.imu.clear(reason);
+      }
+
+      serviceImu() {
+        if (!this.connected || this.closing) return;
+        if (Number.isFinite(this.lastCurrentReceived) && performance.now() - this.lastCurrentReceived >= 1000) this.clearCurrent();
+        if (Number.isFinite(this.lastSpeedReceived) && performance.now() - this.lastSpeedReceived >= 1000) this.clearSpeed();
+        if (this.imu.sample && !this.imu.fresh()) this.loseImu('姿态数据超时');
+        if (['idle', 'unconfirmed'].includes(this.phase) && performance.now() - this.lastImuRequest >= 2500) {
+          this.lastImuRequest = performance.now();
+          this.sendRaw(this.imuCommand);
+          if (!this.imu.sample && !this.imu.status.textContent.includes('失败')) this.imu.status.textContent = '等待 IMU 数据';
+        }
+        this.syncImuControls();
+      }
+
+      updateTurnTarget() {
+        const [left,right] = this.requested;
+        this.target = [...this.requested];
+        this.feedbackTurn = this.imu.arm.checked && left === -right && Math.abs(this.stickY) < 0.03;
+        this.turnRateTarget = 0;
+        if (!this.feedbackTurn) return true;
+        const limit = Number(this.ui.speed.value);
+        const rate = 30; // Nominal full-stick yaw rate for the TRN wire protocol.
+        if (!this.imu.fresh()) {
+          this.stop('姿态数据无效，正在制动');
+          return false;
+        }
+        this.turnRateTarget = Math.sign(left) * Math.round(rate * Math.abs(left) * 10 / limit);
+        return true;
+      }
+
+      sendRaw(command, movement = false) {
+        const version = this.connectionVersion;
+        const motion = this.motionVersion;
+        const write = this.writeQueue.then(async () => {
+          if (!this.connected || !this.writer || version !== this.connectionVersion) return false;
+          if (movement && motion !== this.motionVersion) return false;
+          await this.writer.write(new TextEncoder().encode(command + '\r\n'));
+          if (command !== 'KEEP' && command !== 'IMU1' && command !== 'IMU9') this.log('tx', command);
+          if (command === 'KEEP' || /^(DRV|TRN) /.test(command)) this.lastKeepWritten = Date.now();
+          return true;
+        });
+        this.writeQueue = write.catch(() => {});
+        return write.catch(error => {
+          if (version === this.connectionVersion) this.transportFailed('串口发送失败 ' + error.message);
+          return false;
+        });
+      }
+
+      clearMotionTimers() {
+        clearInterval(this.keepTimer);
+        clearTimeout(this.replyTimer);
+        clearTimeout(this.jogTimer);
+        this.keepTimer = this.replyTimer = this.jogTimer = null;
+      }
+
+      setJoystick(x, y) {
+        if (!this.canSteer() || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+        const speed = Number(this.ui.speed.value);
+        if (!Number.isInteger(speed) || speed < 1 || speed > 300) {
+          this.log('error', '请输入 1–300 的整数轮速。');
+          this.heldKeys.clear();
+          this.heldPointer = null;
+          return false;
+        }
+        const distance = Math.hypot(x, y);
+        if (distance > 1) { x /= distance; y /= distance; }
+        // While held, neutral is a zero-speed target within the same drive session.
+        // Pointer/key release, focus loss and the stop button issue the full stop.
+        if (distance < 0.08) x = y = 0;
+        this.stickX = x;
+        this.stickY = y;
+        const forward = -y;
+        const turn = -x;
+        const strength = Math.min(1, distance);
+        const peak = Math.abs(forward) + Math.abs(turn);
+        const roundRPM = value => Math.sign(value) * Math.round(Math.abs(value));
+        this.requested = peak === 0 ? [0, 0] : [
+          roundRPM((forward + turn) * speed * strength / peak),
+          roundRPM((forward - turn) * speed * strength / peak)
+        ];
+        if (!this.updateTurnTarget()) return false;
+        this.renderJoystick();
+        if (this.phase !== 'idle' || this.target.every(value => value === 0)) return true;
+        this.motionVersion++;
+        this.phase = 'starting';
+        this.setNode(1, '运行中');
+        this.setNode(2, '运行中');
+        this.setMotion('正在启动摇杆控制', 'active');
+        // A new drive may already be in the serial queue behind the physical brake routine.
+        const startupTimeout = performance.now() - this.lastStopSent < 2500 ? 3000 : REPLY_TIMEOUT_MS;
+        this.replyTimer = setTimeout(() => this.stop('启动确认超时，正在制动'), startupTimeout);
+        return this.sendDrive();
+      }
+
+      sendDrive() {
+        const nextTarget = [...this.target];
+        if (this.sentTarget) {
+          for (let side = 0; side < nextTarget.length; side++) {
+            if (nextTarget[side] * this.sentTarget[side] < 0) nextTarget[side] = 0;
+          }
+        }
+        this.sentTarget = nextTarget;
+        this.sentTurnRate = this.feedbackTurn ? this.turnRateTarget : null;
+        if (this.feedbackTurn && nextTarget.every(value => value === 0)) this.sentTurnRate = 0;
+        this.awaitingDriveReply = [...nextTarget];
+        this.awaitingDriveCommand = this.feedbackTurn ? 'TRN' : 'DRV';
+        this.driveSentAt = Date.now();
+        let command = this.awaitingDriveCommand + ' ' + nextTarget.join(' ');
+        if (this.feedbackTurn) command += ' ' + this.sentTurnRate;
+        return this.sendRaw(command, true);
+      }
+
+      serviceDrive() {
+        if (this.phase !== 'moving') return;
+        if (!this.updateTurnTarget()) return;
+        this.renderJoystick();
+        if (this.awaitingDriveReply) {
+          if (Date.now() - this.driveSentAt >= 350) this.stop('轮速更新确认超时，正在制动');
+          return;
+        }
+        if (Date.now() - this.lastKeepWritten >= 350) {
+          this.stop('保活延迟，正在制动');
+        } else if (this.target.some((value, side) => value !== this.sentTarget[side]) ||
+                   this.feedbackTurn !== (this.sentTurnRate !== null) ||
+                   (this.feedbackTurn && this.turnRateTarget !== this.sentTurnRate)) {
+          this.sendDrive();
+        } else {
+          this.sendRaw('KEEP', true);
+        }
+      }
+
+      releaseMotion(message) {
+        this.heldKeys.clear();
+        this.heldPointer = null;
+        this.stickX = this.stickY = 0;
+        this.target = [0, 0];
+        this.renderJoystick();
+        if (this.ownsMotion()) return this.stop(message);
+        return false;
+      }
+
+      async stop(message = '制动中') {
+        if (!this.connected) return false;
+        if (this.phase === 'stopping') return this.writeQueue;
+        this.clearMotionTimers();
+        this.motionVersion++;
+        this.awaitingDriveReply = null;
+        this.awaitingDriveCommand = null;
+        this.sentTarget = null;
+        this.sentTurnRate = null;
+        this.target = [0, 0];
+        this.stickX = this.stickY = 0;
+        this.heldKeys.clear();
+        this.heldPointer = null;
+        this.renderJoystick();
+        this.feedbackTurn = false;
+        this.requested = [0, 0];
+        this.phase = 'stopping';
+        this.pendingStops.clear();
+        this.brakeDetails.clear();
+        this.setMotion(message);
+        if (this.imu.sample) this.lastImuRequest = performance.now();
+        const written = await this.sendRaw('STP');
+        if (written && this.phase === 'stopping') {
+          this.lastStopSent = performance.now();
+          this.phase = 'idle';
+          this.setMotion('可操作');
+        }
+        return written;
+      }
+
+      handleLine(line) {
+        if (this.imuCommand === 'IMU9' && Number.isFinite(this.lastImuRequest) &&
+            !this.imu.sample && line.startsWith('ERR command.') && ['idle','unconfirmed'].includes(this.phase)) {
+          this.imuCommand = 'IMU1';
+          this.lastImuRequest = -Infinity;
+          return;
+        }
+        const brake = /^BRAKE N([12]) (ZERO_WRITE|SPEED_READ|SHUTDOWN_WRITE|SHUTDOWN_STATE|SETTLE)(?: (-?\d+) (-?\d+))?$/.exec(line);
+        if (brake) {
+          const detail = {ZERO_WRITE:'零速指令未获应答', SPEED_READ:'轮速连续读取失败',
+            SHUTDOWN_WRITE:'退出使能指令未获应答', SHUTDOWN_STATE:'退出使能状态未证实',
+            SETTLE:`轮速未稳定归零（左 ${Number(brake[3])/10}、右 ${Number(brake[4])/10} RPM）`};
+          this.brakeDetails.set(Number(brake[1]), detail[brake[2]]);
+          return;
+        }
+        const stopped = /^STP N([12]) (confirmed|unconfirmed)\.$/.exec(line);
+        if (stopped) {
+          const node = Number(stopped[1]);
+          const success = stopped[2] === 'confirmed';
+          if (this.phase === 'idle' || this.phase === 'stopping' || this.phase === 'jogging') {
+            this.setNode(node, success ? '已停车' : (this.brakeDetails.get(node) || '请查看驱动器日志'),
+              success ? '' : 'error');
+          }
+          if (this.phase === 'jogging' && this.jogStarted && this.pendingStops.delete(node) && !this.pendingStops.size) {
+            this.clearMotionTimers();
+            this.phase = 'idle';
+            this.setMotion('可操作');
+          }
+          return;
+        }
+        const moving = /^(DRV|TRN) OK L=(-?\d+) R=(-?\d+) RPM$/.exec(line);
+        if (moving && ['starting', 'moving'].includes(this.phase) && this.awaitingDriveReply &&
+            moving[1] === this.awaitingDriveCommand &&
+            Number(moving[2]) === this.awaitingDriveReply[0] && Number(moving[3]) === this.awaitingDriveReply[1]) {
+          this.awaitingDriveReply = null;
+          this.awaitingDriveCommand = null;
+          this.lastKeepWritten = Date.now();
+          if (this.phase === 'starting') {
+            clearTimeout(this.replyTimer);
+            this.phase = 'moving';
+            this.setMotion('摇杆控制中', 'active');
+            this.sendRaw('KEEP', true);
+            this.keepTimer = setInterval(() => this.serviceDrive(), KEEPALIVE_MS);
+          }
+          return;
+        }
+        if (this.phase === 'jogging' && /^JOG [12][LR] /.test(line)) {
+          this.jogStarted = true;
+          clearTimeout(this.replyTimer);
+        }
+        if (/^(ERR|BUSY)\b|^JOG cancelled:/.test(line)) {
+          if (this.ownsMotion() || (this.phase === 'radio' && /^ERR\b/.test(line))) {
+            this.stop('指令执行异常，正在制动');
+          }
+          return;
+        }
+        if (line === 'RC ACTIVE') {
+          if (this.ownsMotion()) this.stop('控制源切换，正在制动');
+          else if (this.phase !== 'stopping') {
+            this.phase = 'radio';
+            this.setMotion('遥控器控制中', 'active');
+          }
+        } else if (/^RC STOP:/.test(line) && this.phase === 'radio') {
+          this.stop('遥控已停止');
+        }
+        const status = /^STA N([12]): 6041=0x([\dA-F]+) 603F=0x([\dA-F]+)$/i.exec(line);
+        if (status) {
+          const node = this.ui.nodes[Number(status[1]) - 1];
+          node.title = `状态 0x${status[2]} · 故障 0x${status[3]}`;
+          if (parseInt(status[3], 16) !== 0) {
+            node.textContent = '故障 0x' + status[3];
+            node.dataset.state = 'error';
+          }
+        }
+      }
+
+      async sendCommand(input) {
+        if (!this.connected || this.closing) return false;
+        const command = input.trim().toUpperCase();
+        if (command === 'STP') return this.stop();
+        if (this.phase !== 'idle') {
+          this.log('error', '请先松开摇杆或结束当前操作。');
+          return false;
+        }
+        if (command === 'STA') return this.sendRaw(command);
+        const tokens = command.split(/\s+/);
+        if (tokens[0] !== 'JOG') {
+          this.log('error', '终端支持 STA、STP 和 JOG；整车移动请拖动摇杆。');
+          return false;
+        }
+        if (command.length > 79 || tokens.length < 4 || tokens.length > 13 || (tokens.length - 1) % 3 !== 0) {
+          this.log('error', '点动格式为 JOG 1L 5 0.5，可追加其他通道。');
+          return false;
+        }
+        const nodes = new Set();
+        const wheels = new Set();
+        let duration = 0;
+        for (let i = 1; i < tokens.length; i += 3) {
+          if (!/^[12][LR]$/.test(tokens[i]) || wheels.has(tokens[i]) ||
+              !/^[+-]?\d+(?:\.\d{1,3})?$/.test(tokens[i + 1]) ||
+              !/^\d+(?:\.\d{1,3})?$/.test(tokens[i + 2]) ||
+              Math.abs(Number(tokens[i + 1])) === 0 || Math.abs(Number(tokens[i + 1])) > 1000 ||
+              Number(tokens[i + 2]) <= 0 || Number(tokens[i + 2]) > 4294) {
+            this.log('error', '检查点动通道、转速和时长；同一通道只能出现一次。');
+            return false;
+          }
+          wheels.add(tokens[i]);
+          nodes.add(Number(tokens[i][0]));
+          duration = Math.max(duration, Number(tokens[i + 2]));
+        }
+        this.motionVersion++;
+        this.phase = 'jogging';
+        this.jogStarted = false;
+        this.pendingStops = nodes;
+        this.brakeDetails.clear();
+        for (const node of nodes) this.setNode(node, '点动中');
+        this.setMotion('点动中', 'active');
+        this.replyTimer = setTimeout(() => this.stop('点动确认超时，正在制动'), REPLY_TIMEOUT_MS);
+        this.jogTimer = setTimeout(() => this.stop('点动结束确认超时，正在制动'), duration * 1000 + 3000);
+        return this.sendRaw(command, true);
+      }
+
+      async settleWithin(promise, milliseconds) {
+        let timer;
+        try {
+          return await Promise.race([
+            Promise.resolve(promise).then(() => true, () => false),
+            new Promise(resolve => { timer = setTimeout(() => resolve(false), milliseconds); })
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      closeTransport() {
+        if (this.closeTask) return this.closeTask;
+        this.connected = false;
+        this.imu.clear('串口已断开');
+        this.clearCurrent();
+        this.clearSpeed();
+        this.lastImuRequest = -Infinity;
+        this.feedbackTurn = false;
+        this.connectionVersion++;
+        this.clearMotionTimers();
+        this.closeTask = (async () => {
+          if (this.reader) await this.settleWithin(this.reader.cancel(), 500);
+          if (this.readTask) await this.settleWithin(this.readTask, 500);
+          this.readTask = null;
+          const writer = this.writer;
+          this.writer = null;
+          if (writer) {
+            await this.settleWithin(writer.abort(), 500);
+            writer.releaseLock();
+          }
+          if (this.port) {
+            const closed = await this.settleWithin(this.port.close(), 500);
+            if (!closed) this.log('error', '串口关闭未完成，请检查设备连接。');
+            this.port = null;
+          }
+          this.awaitingDriveReply = null;
+          this.awaitingDriveCommand = null;
+          this.sentTarget = null;
+          this.sentTurnRate = null;
+          this.target = [0, 0];
+          this.stickX = this.stickY = 0;
+          this.heldKeys.clear();
+          this.heldPointer = null;
+          this.renderJoystick();
+          this.pendingStops.clear();
+          this.receiveBuffer = '';
+        })().finally(() => { this.closeTask = null; });
+        return this.closeTask;
+      }
+
+      async disconnect() {
+        if (!this.connected || this.closing) return;
+        this.closing = true;
+        this.updateControls();
+        await this.settleWithin(this.stop('断开前制动'), 500);
+        await this.closeTransport();
+        this.closing = false;
+        this.phase = 'disconnected';
+        this.ui.detail.textContent = '串口已断开';
+        this.setMotion('已断开');
+      }
+
+      async transportFailed(message) {
+        if (this.failureHandled) return;
+        this.failureHandled = true;
+        this.closing = true;
+        this.clearMotionTimers();
+        this.motionVersion++;
+        this.phase = 'unconfirmed';
+        this.log('error', message);
+        this.setNode(1, '状态未知', 'error');
+        this.setNode(2, '状态未知', 'error');
+        this.setMotion('串口连接中断', 'error');
+        if (this.connected && this.writer) await this.settleWithin(this.sendRaw('STP'), 200);
+        await this.closeTransport();
+        this.closing = false;
+        this.ui.detail.textContent = message + '，可重新选择串口。';
+        this.updateControls();
+      }
+    }
+
+    const controller = new ChassisController();
+  
+</script>
+</body>
+</html>

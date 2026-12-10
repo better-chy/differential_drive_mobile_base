@@ -32,8 +32,12 @@
 #include "bsp_systick.h"
 #include "bsp_can.h" 
 #include "bsp_uart.h"
+#if defined(SBUS_UART_DIAGNOSTIC) || defined(SBUS_CHASSIS_CONTROL)
+#include "SBUS/SBUS.h"
+#endif
 #ifdef ZLAC8015D_SINGLE_WHEEL
 #include "MOTOR_ZLAC8015D/ZLAC8015D_Console.h"
+#include "MOTOR_ZLAC8015D/MOTOR_ZLAC8015D.h"
 #endif
 
 #include "Battery/Battery.h" 
@@ -322,6 +326,9 @@ void USART1_IRQHandler(void)
 #endif
 void USART2_IRQHandler(void)
 {
+#if defined(SBUS_UART_DIAGNOSTIC) || defined(SBUS_CHASSIS_CONTROL)
+    SBUS_RxIRQ();
+#else
 	//uint8_t ucTemp;
 	if(USART_GetITStatus(USART2,USART_IT_RXNE)!=RESET)
 	{		
@@ -329,6 +336,7 @@ void USART2_IRQHandler(void)
 		//GPIO_ToggleBits(GPIOF,GPIO_Pin_7);
 		//printf("A");    
 	}	 
+#endif
 }
 
 void USART3_IRQHandler(void)
@@ -485,6 +493,9 @@ void EXTI15_10_IRQHandler(void)
 
 void CAN1_RX_IRQHandler(void)
 {
+#ifdef ZLAC8015D_SINGLE_WHEEL
+    ZLAC8015D_CanRxIRQ();
+#else
 	// CAN_IT_FMP0 标志位通过读取FIFO里面的数值后系统自动进行清除
 	if(CAN_GetITStatus(CAN1,CAN_IT_FMP0) == SET)
      {
@@ -492,6 +503,7 @@ void CAN1_RX_IRQHandler(void)
 		MOTOR_APSL2DB_Measurements_Analy();
         flag_can1 = 1;
      }
+#endif
 }
 void CAN2_RX_IRQHandler(void)
 {
