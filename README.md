@@ -16,10 +16,11 @@ CH05 :闲置 关闭191 开启1792
 
 STM32F407 驱动四个固定轮毂电机，通过左右轮组的速度差转向。Windows 上的 Python Qt 工具提供方向按钮、速度设置和状态回报。开发和排故时，也可以直接用串口助手查询驱动器、单独点动任意一路，或同时测试多路电机。
 
-## 实物照片
+## 实物展示
 
-<!-- 将照片放进 STM32_Code/Doc/images/ 后取消下面一行的注释，并按实际文件名修改链接。 -->
-<!-- ![四轮差速底盘实物](STM32_Code/Doc/images/chassis.jpg) -->
+<img width="480" alt="微信图片_20261210051848_112_54" src="https://github.com/user-attachments/assets/6649d433-1df2-4375-9aaf-359899262d0a" />
+
+https://github.com/user-attachments/assets/aa25f20a-7cc1-4d25-9e58-d330c2134458
 
 ## 系统连接
 
