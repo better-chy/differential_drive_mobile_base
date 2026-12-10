@@ -4,7 +4,7 @@ Python 和 PySide6 的 Qt 上位机独立工程，Windows 启动入口为同目�
 
 ## 固件和轮向
 
-配套固件位于同级的 [STM32_Code](../STM32_Code/README.md) Keil 工程，目标为 `BH_F407`，烧录文件在该工程的 `Output/Project.hex`。调试串口为 UART4（H2），电脑上通常是 COM3，115200、8N1。串口助手和控制界面切换使用时，先释放串口。
+配套固件位于同级的 [STM32_Code](../STM32_Code) Keil 工程（总说明见[仓库根目录 README](../README.md)），目标为 `BH_F407`，烧录文件在该工程的 `Output/Project.hex`。调试串口为 UART4（H2），电脑上通常是 COM3，115200、8N1。串口助手和控制界面切换使用时，先释放串口。
 
 1. 将底盘架空。用串口助手发 `STA`，检查两台驱动器都响应且故障码为零。
 2. 用 `JOG` 逐个核对正转方向。例如发送 `JOG 1L 5 0.5`，观察轮胎顶部是否向车头运动。把结果填到固件的 [forward_sign](../STM32_Code/User/MOTOR_ZLAC8015D/ZLAC8015D_Console.c) 中，顺序为 `1L, 1R, 2L, 2R`。正转时轮胎顶部向车头填 `+1`，向车尾填 `-1`。初始值按 1 号在左、2 号在右且两侧镜像填写。
