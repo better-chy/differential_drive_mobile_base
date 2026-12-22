@@ -1,0 +1,4 @@
+# Scripts run on the Jetson (Linux) must keep LF line endings
+*.sh text eol=lf
+*.desktop text eol=lf
+*.rules text eol=lf

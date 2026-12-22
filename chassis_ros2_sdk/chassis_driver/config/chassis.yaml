@@ -1,0 +1,47 @@
+# chassis_driver 参数。节点名为 chassis_driver，参数文件需与节点名一致。
+chassis_driver:
+  ros__parameters:
+    # USB-CAN-A 串口。安装 udev 规则后固定为 /dev/chassis_can，
+    # 未安装规则时可临时改成 /dev/ttyCH341USB0。
+    serial_port: /dev/chassis_can
+
+    # 轮子半径（米）。轮胎外径 16.5 cm。
+    wheel_radius: 0.0825
+
+    # 等效转向轮距（米）。四轮差速存在滑移，需用原地旋转标定，
+    # 标定值通常大于物理轮距 0.45 m。
+    track_width: 0.45
+
+    # 允许下发的最大轮速（RPM）。现有固件 CAN2 上限为 10 RPM。
+    max_rpm: 10.0
+
+    # /cmd_vel 线速度与角速度限幅（m/s、rad/s）。
+    max_linear_speed: 0.08
+    max_angular_speed: 0.6
+
+    # 看门狗：超过该时间没有新的 /cmd_vel 或状态帧就请求停车并解除使能。
+    cmd_vel_timeout: 0.25
+    status_timeout: 0.5
+
+    # 上行遥测（轮速/电流/IMU）超过该时间未更新即视为无效。
+    # 固件轮速/电流约 10 Hz（100 ms 一帧），IMU 约 20 Hz（50 ms 一帧），
+    # 取 0.35 s 留出丢帧余量。
+    telemetry_timeout: 0.35
+
+    # 控制与里程计更新周期（秒），50 ms 对应 20 Hz。
+    control_period: 0.05
+
+    # 是否由本节点发布 odom -> base_footprint 的 TF。
+    # 上层使用 robot_localization 融合 IMU 时应改为 false。
+    publish_odom_tf: true
+
+    # 是否发布 /joint_states（仅用于可视化）。
+    publish_joint_states: true
+
+    # encoder：使用 0x312 实际轮速积分（需固件 v2）。
+    # command ：按下发目标开环积分，仅用于台架调试。
+    odom_source: encoder
+
+    odom_frame: odom
+    base_frame: base_footprint
+    imu_frame: imu_link

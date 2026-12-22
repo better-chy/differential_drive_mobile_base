@@ -1,0 +1,113 @@
+# person_follower 节点参数（节点名必须与 person_follower_node 一致）
+person_follower_node:
+  ros__parameters:
+    # -------------------- 相机话题（Orbbec Gemini 305 / OrbbecSDK_ROS2 v2-main） --------------------
+    color_topic: /camera/color/image_raw
+    depth_topic: /camera/depth/image_raw
+    camera_info_topic: /camera/color/camera_info
+    # Gemini 305 标称彩色视场角（仅在尚未收到 camera_info 时作为兜底）
+    fallback_hfov_deg: 94.0
+    fallback_vfov_deg: 68.0
+    # 超过该时间未收到彩色图像则自动刹停
+    image_timeout_s: 0.5
+
+    # -------------------- 底盘控制对接（chassis_driver） --------------------
+    cmd_vel_topic: /cmd_vel
+    chassis_enable_service: /chassis/enable
+    chassis_status_topic: /chassis/status
+    # 启动后是否自动开始寻人跟随；设为 false 时需调用 /person_follower/enable 启动
+    start_enabled: true
+    # 启用跟随时自动调用 /chassis/enable（内置重试以应对首次超时）
+    auto_enable_chassis: true
+    chassis_enable_retries: 3
+    chassis_enable_retry_interval_s: 1.0
+    # /cmd_vel 发布频率（Hz），需 >= 10 Hz 以满足 chassis_driver 0.25 s 看门狗
+    control_rate_hz: 20.0
+
+    # -------------------- YOLO11 检测器配置 --------------------
+    # 模型路径：支持 .engine（推荐 TensorRT FP16）、.onnx 或 .pt
+    # 也支持直接替换为后续自训练的“背部”专用 YOLO11/YOLOv8 权重
+    model_path: /home/jetson/models/yolo11n_fp16.engine
+    # 推理后端：auto | tensorrt | ultralytics | onnxruntime | opencv_dnn
+    detector_backend: auto
+    # 目标类别 ID 列表：COCO 预训练模型中 0 = person；自训单类背部模型同样为 [0]
+    target_class_ids: [0]
+    input_size: 640
+    conf_threshold: 0.40
+    nms_iou_threshold: 0.45
+    min_box_height_px: 60
+
+    # -------------------- Gemini 305 测距与融合 --------------------
+    # Gemini 305 基线 18 mm，近距深度精准，超过 ~2.0 m 易稀疏，自动降级单目框高估距
+    min_valid_depth_m: 0.15
+    max_reliable_depth_m: 2.00
+    min_depth_valid_ratio: 0.15
+    max_depth_iqr_m: 0.45
+    # 尚未通过深度在线标定出该人的比例尺时，单目估距使用的默认身高与肩宽（米）
+    assumed_person_height_m: 1.70
+    assumed_person_width_m: 0.45
+    # 距离与方位角指数平滑系数（越大响应越快，越小越稳）
+    distance_ema_alpha: 0.35
+    bearing_ema_alpha: 0.40
+    # 前方中央防撞安全条带检测（深度图中任意物体近于该距离即禁止前进）
+    enable_front_obstacle_stop: true
+    front_obstacle_stop_distance_m: 0.50
+    front_obstacle_min_ratio: 0.08
+
+    # -------------------- 目标锁定与防跟丢跟踪 --------------------
+    # 开机/重锁时，只锁定车正前方 [lock_min_distance_m, lock_max_distance_m] 且偏角在阈值内的人
+    lock_min_distance_m: 0.65
+    lock_max_distance_m: 2.80
+    lock_max_bearing_deg: 22.0
+    lock_confirm_frames: 5
+    # 短时丢失宽限时间（秒）：期间减速并可选慢速朝最后方向转头寻找
+    lost_coast_timeout_s: 0.90
+    # 丢失后保留外貌模板等待主人重新入画的时间（秒）；超时前不会随便锁定路人
+    reacquire_timeout_s: 15.0
+    # 丢失后是否原地慢转寻找主人最后消失的方向
+    search_turn_on_loss: true
+    search_turn_speed_rad_s: 0.25
+    # 外观匹配（上下身 HSV 颜色直方图）权重与重识别门槛
+    appearance_weight: 0.45
+    reacquire_appearance_threshold: 0.58
+
+    # -------------------- 差速跟人运动控制 --------------------
+    # 期望保持的跟车距离（米）
+    target_distance_m: 1.25
+    # 距离死区（米）：在 [target - deadband, target + deadband] 内不前进，防止反复顿挫
+    distance_deadband_m: 0.15
+    # 安全刹停距离（米）：小于该距离立即停止前进
+    stop_distance_m: 0.70
+    # 偏角死区（度）
+    bearing_deadband_deg: 4.0
+    # 是否允许人太近时倒车（无后视传感器，户外默认关闭更安全）
+    allow_reverse: false
+    reverse_trigger_distance_m: 0.50
+
+    # PID 增益
+    kp_linear: 0.65
+    kd_linear: 0.08
+    kp_angular: 1.35
+    kd_angular: 0.12
+
+    # 速度与加速度上限
+    # 注意：当前 STM32 固件 CAN2 默认限速 10 RPM（约 0.086 m/s），
+    # 台架验证时 chassis_driver 会自动限幅；户外跟走前请按 README 放开固件与 chassis.yaml 限速。
+    max_linear_speed: 0.60
+    max_reverse_speed: 0.15
+    max_angular_speed: 0.80
+    max_linear_accel: 0.45
+    max_linear_decel: 1.00
+    max_angular_accel: 1.50
+    # 偏角较大时按比例降低前进速度，避免大弧度甩尾
+    turn_slowdown_angle_deg: 35.0
+
+    # -------------------- 调试输出 --------------------
+    publish_debug_image: true
+    debug_image_topic: /person_follower/debug_image
+    # 调试画面限帧（Hz）与缩放系数。rviz2/rqt 订阅时，逐帧渲染并发布 848x480 BGR
+    # (1.2 MB) 会把视觉线程拖到 3~12 FPS，直接影响实机跟随；5 FPS + 0.5 倍足够肉眼观察。
+    # max_fps 设为 0 表示不限帧，scale 设为 1.0 表示原尺寸。
+    debug_image_max_fps: 5.0
+    debug_image_scale: 0.5
+    status_topic: /person_follower/status

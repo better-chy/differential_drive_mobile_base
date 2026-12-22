@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=一键跟随测试 (person_follower)
+Comment=启动相机+跟随节点、rviz2 画面、每秒状态行（测试模式，小车不动）
+Exec=gnome-terminal -- bash -lc "$HOME/Desktop/follow_test.sh test; echo; echo '按回车关闭窗口'; read"
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;

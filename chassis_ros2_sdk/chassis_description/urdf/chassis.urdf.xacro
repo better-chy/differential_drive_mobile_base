@@ -1,0 +1,118 @@
+<?xml version="1.0"?>
+<!--
+  四轮差速底盘模型。坐标系遵循 REP-103：+X 车头，+Y 车左，+Z 向上。
+  base_footprint 位于地面投影中心，base_link 位于车体中心。
+  所有尺寸都可以通过 xacro 参数覆盖，例如：
+    xacro chassis.urdf.xacro body_length:=0.56 imu_xyz:="0.08 0.0 0.10"
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="chassis">
+
+  <xacro:arg name="body_length" default="0.55"/>
+  <xacro:arg name="body_width" default="0.45"/>
+  <xacro:arg name="body_height" default="0.16"/>
+  <xacro:arg name="base_height" default="0.12"/>
+  <xacro:arg name="wheel_radius" default="0.0825"/>
+  <xacro:arg name="wheel_width" default="0.06"/>
+  <xacro:arg name="track_width" default="0.45"/>
+  <xacro:arg name="wheelbase" default="0.40"/>
+  <xacro:arg name="imu_xyz" default="0.10 0.0 0.09"/>
+  <xacro:arg name="imu_rpy" default="0 0 0"/>
+  <xacro:arg name="lidar_xyz" default="0.15 0.0 0.14"/>
+
+  <xacro:property name="wheel_z" value="$(arg wheel_radius) - $(arg base_height)"/>
+
+  <material name="body_grey">
+    <color rgba="0.55 0.57 0.60 1.0"/>
+  </material>
+  <material name="wheel_dark">
+    <color rgba="0.15 0.15 0.16 1.0"/>
+  </material>
+  <material name="sensor_blue">
+    <color rgba="0.16 0.45 0.70 1.0"/>
+  </material>
+
+  <link name="base_footprint"/>
+
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 $(arg base_height)" rpy="0 0 0"/>
+  </joint>
+
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="$(arg body_length) $(arg body_width) $(arg body_height)"/>
+      </geometry>
+      <material name="body_grey"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="$(arg body_length) $(arg body_width) $(arg body_height)"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <!-- 四个轮毂电机，关节轴为 +Y，正角度表示向前滚动 -->
+  <xacro:macro name="wheel" params="prefix x y">
+    <joint name="wheel_${prefix}_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="wheel_${prefix}"/>
+      <origin xyz="${x} ${y} ${wheel_z}" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+    </joint>
+    <link name="wheel_${prefix}">
+      <visual>
+        <origin xyz="0 0 0" rpy="1.5707963 0 0"/>
+        <geometry>
+          <cylinder radius="$(arg wheel_radius)" length="$(arg wheel_width)"/>
+        </geometry>
+        <material name="wheel_dark"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="1.5707963 0 0"/>
+        <geometry>
+          <cylinder radius="$(arg wheel_radius)" length="$(arg wheel_width)"/>
+        </geometry>
+      </collision>
+    </link>
+  </xacro:macro>
+
+  <xacro:wheel prefix="fl" x="$(arg wheelbase)/2" y="$(arg track_width)/2"/>
+  <xacro:wheel prefix="rl" x="-$(arg wheelbase)/2" y="$(arg track_width)/2"/>
+  <xacro:wheel prefix="fr" x="$(arg wheelbase)/2" y="-$(arg track_width)/2"/>
+  <xacro:wheel prefix="rr" x="-$(arg wheelbase)/2" y="-$(arg track_width)/2"/>
+
+  <!-- JY901P 姿态模块，安装位置需按实物修改 -->
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="$(arg imu_xyz)" rpy="$(arg imu_rpy)"/>
+  </joint>
+  <link name="imu_link">
+    <visual>
+      <geometry>
+        <box size="0.03 0.03 0.01"/>
+      </geometry>
+      <material name="sensor_blue"/>
+    </visual>
+  </link>
+
+  <!-- 预留的激光雷达安装点，建图同事可在此基础上继续挂载 -->
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_link"/>
+    <origin xyz="$(arg lidar_xyz)" rpy="0 0 0"/>
+  </joint>
+  <link name="lidar_link">
+    <visual>
+      <geometry>
+        <cylinder radius="0.05" length="0.06"/>
+      </geometry>
+      <material name="sensor_blue"/>
+    </visual>
+  </link>
+
+</robot>

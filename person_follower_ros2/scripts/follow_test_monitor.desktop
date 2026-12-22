@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=只监控+画面 (person_follower)
+Comment=节点已在运行时使用：只打开 rviz2 并每秒打印状态
+Exec=gnome-terminal -- bash -lc "$HOME/Desktop/follow_test.sh monitor; echo; echo '按回车关闭窗口'; read"
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;

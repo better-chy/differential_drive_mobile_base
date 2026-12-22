@@ -1,0 +1,11 @@
+# Waveshare USB-CAN-A 使用 CH341 芯片（1a86:7523）。
+# 安装：
+#   sudo cp 99-chassis-can.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+#   sudo usermod -aG dialout "$USER"   # 重新登录后生效
+#
+# 注意：部分激光雷达和串口模块同样是 1a86:7523。若这条规则同时命中多个设备，
+# 请先执行 `udevadm info -a -n /dev/ttyCH341USB0`，把物理口路径（KERNELS）
+# 或序列号（ATTRS{serial}）加进匹配条件，否则 /dev/chassis_can 会指向错误的设备。
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", \
+  SYMLINK+="chassis_can", MODE="0660", GROUP="dialout"

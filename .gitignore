@@ -1,0 +1,16 @@
+# Local agent workspace: contains SSH helpers with plaintext credentials and session notes
+.workbuddy/
+
+# Model weights and generated inference engines (reproducible via person_follower_ros2/scripts)
+*.pt
+*.onnx
+*.engine
+
+# Python
+__pycache__/
+*.pyc
+
+# colcon workspace outputs
+build/
+install/
+log/

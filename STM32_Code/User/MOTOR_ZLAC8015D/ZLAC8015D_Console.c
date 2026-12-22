@@ -42,6 +42,16 @@
 #define BOTH_AXES (ZLAC8015D_LEFT | ZLAC8015D_RIGHT)
 #define STATUS_INTERVAL_US 100000u
 #define CAN_BITRATE 500000u
+#define CAN2_COMMAND_ID 0x310u
+#define CAN2_STATUS_ID 0x311u
+#define CAN2_MAX_TENTHS_RPM 100
+/* Telemetry uplink for the ROS 2 driver. See docs/API_SPEC.md appendix A.2. */
+#define CAN2_WHEEL_SPEED_ID 0x312u
+#define CAN2_WHEEL_CURRENT_ID 0x313u
+#define CAN2_IMU_ANGLE_ID 0x314u
+#define CAN2_IMU_GYRO_ID 0x315u
+#define CAN2_IMU_ACCEL_ID 0x316u
+#define CAN2_IMU_INTERVAL_US 50000u
 #define CONSOLE_UART UART4  /* NIMTE board H2, PC10 TX and PC11 RX. */
 #define RX_BUFFER_SIZE 128u
 #define RX_ERRORS (USART_SR_ORE | USART_SR_NE | USART_SR_FE | USART_SR_PE)
@@ -64,8 +74,12 @@ typedef enum {
     CHASSIS_SERIAL,
     CHASSIS_WEB,
     CHASSIS_WEB_RELEASING,
-    CHASSIS_RADIO
+    CHASSIS_RADIO,
+    CHASSIS_CAN2
 } ChassisSource;
+
+enum { CAN2_STOP, CAN2_ARM, CAN2_SPEED };
+enum { CAN2_STOPPED, CAN2_READY, CAN2_BUSY, CAN2_REJECTED, CAN2_FAULT };
 
 typedef struct {
     int32_t milli_rpm;
@@ -107,6 +121,13 @@ static uint32_t web_release_started;
 static uint32_t web_release_updated;
 static uint32_t last_check;
 static ChassisSource chassis_source;
+static uint16_t can2_session;
+static uint8_t can2_sequence;
+static bool can2_telemetry;
+static uint32_t can2_imu_updated;
+static int16_t can2_speed_tenths[WHEEL_COUNT];
+static int16_t can2_current_tenths[WHEEL_COUNT];
+static uint8_t can2_speed_mask, can2_current_mask;
 static uint16_t chassis_units_per_rpm[DRIVE_COUNT];
 static uint32_t last_keepalive;
 static uint32_t chassis_max_rpm[DRIVE_COUNT];
@@ -244,6 +265,42 @@ static void PrintStatus(uint8_t node)
     UART_send_string(CONSOLE_UART, message);
 }
 
+static void PrintAccelerationTimes(void)
+{
+    uint8_t node;
+    uint8_t axis;
+    char message[80];
+
+    if (active_drives != 0u || stop_unconfirmed != 0u || chassis_source != CHASSIS_IDLE) {
+        UART_send_string(CONSOLE_UART, "BUSY: send ACC after motion and confirmed stop.\r\n");
+        return;
+    }
+    for (node = 1u; node <= DRIVE_COUNT; ++node) {
+        for (axis = ZLAC8015D_LEFT; axis <= ZLAC8015D_RIGHT; ++axis) {
+            uint32_t milliseconds = 0u;
+            ZLAC8015D_SdoResult result;
+
+            if (!ZLAC8015D_BeginRead(node, 0x6083u, axis, 4u)) {
+                UART_send_string(CONSOLE_UART, "BUSY ACC: CAN transaction pending.\r\n");
+                return;
+            }
+            do {
+                result = ZLAC8015D_PollSdo(&milliseconds);
+            } while (result == ZLAC8015D_SDO_BUSY);
+
+            if (result == ZLAC8015D_SDO_DONE) {
+                snprintf(message, sizeof(message), "ACC N%u%c: %lu ms\r\n",
+                         (unsigned)node, AxisLetter((ZLAC8015D_Axis)axis),
+                         (unsigned long)milliseconds);
+            } else {
+                snprintf(message, sizeof(message), "ERR ACC N%u%c: read failed.\r\n",
+                         (unsigned)node, AxisLetter((ZLAC8015D_Axis)axis));
+            }
+            UART_send_string(CONSOLE_UART, message);
+        }
+    }
+}
+
 static uint8_t RunningAxes(unsigned int drive)
 {
     unsigned int first = drive * WHEELS_PER_DRIVE;
@@ -263,6 +320,7 @@ static bool StopDrives(uint8_t drives)
     uint8_t tracked = active_drives | stop_unconfirmed;
     uint8_t failed = 0u;
     bool web = chassis_source == CHASSIS_WEB || chassis_source == CHASSIS_WEB_RELEASING;
+    bool can2 = chassis_source == CHASSIS_CAN2;
     unsigned int drive;
     char message[96];
 
@@ -270,6 +328,7 @@ static bool StopDrives(uint8_t drives)
     web_turn_active = false;
     if (drives != 0u) {
         chassis_source = CHASSIS_IDLE;
+        can2_session = 0u;
     }
 #ifdef SBUS_CHASSIS_CONTROL
     radio_requires_neutral = true;
@@ -281,14 +340,14 @@ static bool StopDrives(uint8_t drives)
         if ((drives & bit) == 0u) {
             continue;
         }
-        if (web) {
+        if (web || can2) {
             uint8_t node = (uint8_t)(drive + 1u);
             bool left_zero = ZLAC8015D_SetVelocity(node, ZLAC8015D_LEFT, 0);
             bool right_zero = ZLAC8015D_SetVelocity(node, ZLAC8015D_RIGHT, 0);
 
             if (left_zero && right_zero) {
-                /* Both targets are zero. A missing shutdown reply is diagnostic only. */
-                tracked &= (uint8_t)~bit;
+                /* Web release has already stopped the wheels before shutdown. */
+                if (web) tracked &= (uint8_t)~bit;
             } else {
                 snprintf(message, sizeof(message), "BRAKE N%u ZERO_WRITE\r\n", (unsigned)node);
                 UART_send_string(CONSOLE_UART, message);
@@ -842,11 +901,13 @@ static bool ChassisWriteCancelled(ChassisSource source)
         return !CheckRadioMotion(target);
     }
 #endif
-    if (source != CHASSIS_SERIAL || !HasPendingCommand()) {
+    if ((source != CHASSIS_SERIAL && source != CHASSIS_CAN2) || !HasPendingCommand()) {
         return false;
     }
     StopDrives(active_drives);
-    UART_send_string(CONSOLE_UART, "ERR MOV: cancelled by pending serial input.\r\n");
+    UART_send_string(CONSOLE_UART, source == CHASSIS_CAN2 ?
+                     "CAN2 start cancelled: additional serial input pending.\r\n" :
+                     "ERR MOV: cancelled by pending serial input.\r\n");
     return true;
 }
 
@@ -889,7 +950,8 @@ static bool StartChassis(ChassisSource source, int32_t target[DRIVE_COUNT], uint
         uint16_t limit = source == CHASSIS_RADIO ? radio_limit :
                          (uint16_t)(labs((long)side_target) / TENTHS_PER_RPM);
 
-        if (source == CHASSIS_WEB && !ZLAC8015D_ConfigureVelocityPdo((uint8_t)(drive + 1u))) {
+        if ((source == CHASSIS_WEB || source == CHASSIS_CAN2) &&
+            !ZLAC8015D_ConfigureVelocityPdo((uint8_t)(drive + 1u))) {
             StopDrives(active_drives);
             UART_send_string(CONSOLE_UART, "ERR DRV: velocity PDO configuration failed.\r\n");
             return false;
@@ -907,7 +969,7 @@ static bool StartChassis(ChassisSource source, int32_t target[DRIVE_COUNT], uint
         RampRadioTargets(target);
     }
 #endif
-    if (source == CHASSIS_WEB) {
+    if (source == CHASSIS_WEB || source == CHASSIS_CAN2) {
         memset(web_wheel_command, 0, sizeof(web_wheel_command));
         memset(web_desired, 0, sizeof(web_desired));
     } else if (!WriteChassisTargets(source, target)) {
@@ -989,6 +1051,10 @@ static void HandleDrive(bool turn)
     unsigned int drive;
     char message[88];
 
+    if (chassis_source == CHASSIS_CAN2) {
+        UART_send_string(CONSOLE_UART, "BUSY: CAN2 control active.\r\n");
+        return;
+    }
     if (!ReadDriveRPM(strtok(NULL, TOKEN_SEPARATOR), &rpm[0]) ||
         !ReadDriveRPM(strtok(NULL, TOKEN_SEPARATOR), &rpm[1])) {
         UART_send_string(CONSOLE_UART, "ERR DRV: invalid left/right RPM.\r\n");
@@ -1167,6 +1233,174 @@ static void QueueWebTargets(const int32_t target[DRIVE_COUNT])
     }
 }
 
+static uint16_t ReadCAN2U16(const uint8_t *data)
+{
+    return (uint16_t)((uint16_t)data[0] | ((uint16_t)data[1] << 8));
+}
+
+static void ReplyCAN2(uint8_t status, uint8_t seq, uint16_t session)
+{
+    CanTxMsg reply = {0};
+
+    reply.StdId = CAN2_STATUS_ID;
+    reply.IDE = CAN_ID_STD;
+    reply.RTR = CAN_RTR_DATA;
+    reply.DLC = 8u;
+    reply.Data[0] = status;
+    reply.Data[1] = seq;
+    reply.Data[2] = (uint8_t)session;
+    reply.Data[3] = (uint8_t)(session >> 8);
+    CAN_Transmit(CAN2, &reply);
+}
+
+static int16_t ClampTenths(int32_t value)
+{
+    if (value > 32767) return 32767;
+    if (value < -32768) return -32768;
+    return (int16_t)value;
+}
+
+/* Four little-endian int16 values: LF, LR, RF, RR. */
+static void SendCAN2Quad(uint32_t id, const int16_t value[WHEEL_COUNT])
+{
+    CanTxMsg frame = {0};
+    unsigned int wheel;
+
+    frame.StdId = id;
+    frame.IDE = CAN_ID_STD;
+    frame.RTR = CAN_RTR_DATA;
+    frame.DLC = 8u;
+    for (wheel = 0u; wheel < WHEEL_COUNT; ++wheel) {
+        frame.Data[wheel * 2u] = (uint8_t)(uint16_t)value[wheel];
+        frame.Data[wheel * 2u + 1u] = (uint8_t)((uint16_t)value[wheel] >> 8);
+    }
+    CAN_Transmit(CAN2, &frame);
+}
+
+/* Three little-endian int16 values plus a read status at data[6]; 0 means success. */
+static void SendCAN2Triple(uint32_t id, const int16_t value[3], uint8_t ok)
+{
+    CanTxMsg frame = {0};
+    unsigned int axis;
+
+    frame.StdId = id;
+    frame.IDE = CAN_ID_STD;
+    frame.RTR = CAN_RTR_DATA;
+    frame.DLC = 8u;
+    for (axis = 0u; axis < 3u; ++axis) {
+        frame.Data[axis * 2u] = (uint8_t)(uint16_t)value[axis];
+        frame.Data[axis * 2u + 1u] = (uint8_t)((uint16_t)value[axis] >> 8);
+    }
+    frame.Data[6] = ok;
+    CAN_Transmit(CAN2, &frame);
+}
+
+/* Uplink wheel speed, current and IMU samples to the ROS 2 driver.
+ * Runs only while CAN2 is initialised. The wheel frames reuse the existing
+ * SDO read cycle, so they stop while the radio or the serial console owns
+ * the drive bus; the driver then sees stale telemetry and marks odom invalid. */
+static void ServiceCan2Telemetry(void)
+{
+    uint32_t now = micros();
+    JY901P_Sample sample;
+    static const int16_t zero[3] = { 0, 0, 0 };
+    static bool imu_ready;
+
+    if (!can2_telemetry) return;
+    if ((uint32_t)(now - can2_imu_updated) < CAN2_IMU_INTERVAL_US) return;
+    can2_imu_updated = now;
+
+    /* JY901P_Init is otherwise only reached through the IMU1/IMU9 command. */
+    if (!imu_ready) {
+        JY901P_Init();
+        imu_ready = true;
+    }
+
+    if (JY901P_ReadSample(&sample) != JY901P_OK) {
+        SendCAN2Triple(CAN2_IMU_ANGLE_ID, zero, 1u);
+        SendCAN2Triple(CAN2_IMU_GYRO_ID, zero, 1u);
+        SendCAN2Triple(CAN2_IMU_ACCEL_ID, zero, 1u);
+        return;
+    }
+    SendCAN2Triple(CAN2_IMU_ANGLE_ID, sample.angle_raw, 0u);
+    SendCAN2Triple(CAN2_IMU_GYRO_ID, sample.gyro_raw, 0u);
+    SendCAN2Triple(CAN2_IMU_ACCEL_ID, sample.accel_raw, 0u);
+}
+
+static void HandleCAN2Command(const CanRxMsg *frame)
+{
+    uint16_t session;
+    uint8_t opcode, seq, step;
+    int32_t target[DRIVE_COUNT];
+    unsigned int drive;
+
+    if (frame->IDE != CAN_ID_STD || frame->RTR != CAN_RTR_DATA ||
+        frame->StdId != CAN2_COMMAND_ID || frame->DLC != 8u) return;
+    opcode = frame->Data[0];
+    seq = frame->Data[1];
+    session = ReadCAN2U16(frame->Data + 2);
+    if (session == 0u) return;
+    target[0] = (int16_t)ReadCAN2U16(frame->Data + 4);
+    target[1] = (int16_t)ReadCAN2U16(frame->Data + 6);
+
+    if (opcode == CAN2_ARM) {
+        if (target[0] != 0 || target[1] != 0) return;
+        if (chassis_source != CHASSIS_IDLE || active_drives != 0u || HasPendingCommand()) {
+            ReplyCAN2(CAN2_BUSY, seq, session);
+        } else if (StartChassis(CHASSIS_CAN2, target, 0u)) {
+            can2_session = session;
+            can2_sequence = seq;
+            ReplyCAN2(CAN2_READY, seq, session);
+        } else {
+            ReplyCAN2(CAN2_FAULT, seq, session);
+        }
+        return;
+    }
+
+    if (chassis_source != CHASSIS_CAN2 || session != can2_session) {
+        ReplyCAN2(chassis_source == CHASSIS_IDLE && stop_unconfirmed == 0u ? CAN2_STOPPED : CAN2_BUSY,
+                  seq, session);
+        return;
+    }
+    if (opcode == CAN2_STOP && target[0] == 0 && target[1] == 0) {
+        ReplyCAN2(StopDrives(active_drives) ? CAN2_STOPPED : CAN2_FAULT, seq, session);
+        return;
+    }
+    if (opcode != CAN2_SPEED) return;
+    step = (uint8_t)(seq - can2_sequence);
+    if (step == 0u || step >= 128u) return;
+    for (drive = 0u; drive < DRIVE_COUNT; ++drive) {
+        long speed = labs((long)target[chassis_side_by_drive[drive]]);
+        if (speed > CAN2_MAX_TENTHS_RPM ||
+            (uint32_t)(speed + TENTHS_PER_RPM - 1) / TENTHS_PER_RPM > chassis_max_rpm[drive]) {
+            StopDrives(active_drives);
+            ReplyCAN2(CAN2_REJECTED, seq, session);
+            return;
+        }
+    }
+    can2_sequence = seq;
+    last_keepalive = micros();
+    QueueWebTargets(target);
+    ReplyCAN2(CAN2_READY, seq, session);
+}
+
+static void ServiceCAN2(void)
+{
+    unsigned int remaining;
+    CanRxMsg frame;
+
+    if (chassis_source == CHASSIS_CAN2 &&
+        (uint32_t)(micros() - last_keepalive) >= CHASSIS_KEEPALIVE_US) {
+        StopDrives(active_drives);
+        UART_send_string(CONSOLE_UART, "CAN2 STOP: command timeout.\r\n");
+    }
+    remaining = CAN_MessagePending(CAN2, CAN_FIFO0);
+    for (; remaining != 0u; --remaining) {
+        CAN_Receive(CAN2, CAN_FIFO0, &frame);
+        HandleCAN2Command(&frame);
+    }
+}
+
 static void ServiceFastGyro(void)
 {
     uint32_t now = micros();
@@ -1238,6 +1472,11 @@ static void ServiceWebCan(void)
             if (success) {
                 web_current[wheel] = (int16_t)value;
                 web_current_valid |= (uint8_t)(1u << wheel);
+                if (can2_telemetry) {
+                    can2_current_tenths[wheel] =
+                        ClampTenths((int32_t)(int16_t)value * forward_sign[wheel]);
+                    can2_current_mask |= (uint8_t)(1u << wheel);
+                }
             }
             if (imu_stream && wheel == WHEEL_COUNT - 1u) {
                 snprintf(frame, sizeof(frame), "CUR1 %lu %u %d %d %d %d\r\n",
@@ -1246,6 +1485,12 @@ static void ServiceWebCan(void)
                 UART_send_string(CONSOLE_UART, frame);
                 web_current_valid = 0u;
             }
+            /* Send only when all four wheels reported; a partial frame would make
+             * the driver integrate a mixed fresh/stale pair. */
+            if (can2_telemetry && wheel == WHEEL_COUNT - 1u && can2_current_mask == 0x0Fu) {
+                SendCAN2Quad(CAN2_WHEEL_CURRENT_ID, can2_current_tenths);
+            }
+            if (wheel == WHEEL_COUNT - 1u) can2_current_mask = 0u;
         } else if (web_can_operation == WEB_CAN_SPEED) {
             bool release_read = (web_release_speed_pending & (1u << wheel)) != 0u;
             if (web_release_speed_pending & (1u << wheel)) {
@@ -1256,6 +1501,12 @@ static void ServiceWebCan(void)
             if (success) {
                 web_speed[wheel] = (int32_t)value;
                 web_speed_valid |= (uint8_t)(1u << wheel);
+                if (can2_telemetry) {
+                    /* web_speed is in 0.1 RPM with the drive's native sign; the
+                     * ROS 2 driver expects chassis-forward-positive. */
+                    can2_speed_tenths[wheel] = ClampTenths((int32_t)value * forward_sign[wheel]);
+                    can2_speed_mask |= (uint8_t)(1u << wheel);
+                }
             }
             if (imu_stream && wheel == WHEEL_COUNT - 1u) {
                 snprintf(frame, sizeof(frame), "SPD1 %lu %u %ld %ld %ld %ld\r\n",
@@ -1264,6 +1515,12 @@ static void ServiceWebCan(void)
                 UART_send_string(CONSOLE_UART, frame);
                 web_speed_valid = 0u;
             }
+            /* Send only when all four wheels reported; a partial frame would make
+             * the driver integrate a mixed fresh/stale pair. */
+            if (can2_telemetry && wheel == WHEEL_COUNT - 1u && can2_speed_mask == 0x0Fu) {
+                SendCAN2Quad(CAN2_WHEEL_SPEED_ID, can2_speed_tenths);
+            }
+            if (wheel == WHEEL_COUNT - 1u) can2_speed_mask = 0u;
             if (release_read && !web_release_speed_pending && chassis_source == CHASSIS_WEB_RELEASING) {
                 web_can_operation = WEB_CAN_NONE;
                 return;
@@ -1290,9 +1547,10 @@ static void ServiceWebCan(void)
             }
         }
     }
-    if ((chassis_source == CHASSIS_WEB || chassis_source == CHASSIS_WEB_RELEASING) &&
+    if ((chassis_source == CHASSIS_WEB || chassis_source == CHASSIS_WEB_RELEASING ||
+         chassis_source == CHASSIS_CAN2) &&
         (uint32_t)(now - web_status_updated) >= 50000u &&
-        (web_status_next || !imu_stream)) {
+        (web_status_next || !imu_stream || chassis_source == CHASSIS_CAN2)) {
         if (ZLAC8015D_BeginRead((uint8_t)(web_status_drive + 1u), 0x6041u, 0u, 4u)) {
             web_can_operation = WEB_CAN_STATUS;
             web_status_drive = (web_status_drive + 1u) % DRIVE_COUNT;
@@ -1301,7 +1559,7 @@ static void ServiceWebCan(void)
         }
         return;
     }
-    if (!imu_stream) {
+    if (!imu_stream && !can2_telemetry) {
         web_read_step = 0u;
         web_current_valid = web_speed_valid = 0u;
         return;
@@ -1383,6 +1641,8 @@ static void HandleCommand(char *line)
         }
         PrintStatus(1u);
         PrintStatus(2u);
+    } else if (strcmp(command, "ACC") == 0 && strtok(NULL, TOKEN_SEPARATOR) == NULL) {
+        PrintAccelerationTimes();
     } else if (strcmp(command, "JOG") == 0) {
         JogRequest request[WHEEL_COUNT] = {{0}};
 
@@ -1403,7 +1663,7 @@ static void HandleCommand(char *line)
             last_keepalive = now;
         }
     } else {
-        UART_send_string(CONSOLE_UART, "ERR command. Use STA, STP, JOG, MOV, DRV or KEEP.\r\n");
+        UART_send_string(CONSOLE_UART, "ERR command. Use STA, ACC, STP, JOG, MOV, DRV or KEEP.\r\n");
     }
 }
 
@@ -1412,6 +1672,7 @@ void ZLAC8015D_RunWheelTest(void)
     char command[80];
     unsigned int length = 0u;
     bool discard_line = false;
+    bool can2_ready;
     uint8_t byte;
 
     My_Config_USART_Init(CONSOLE_UART, 115200, 1);
@@ -1420,7 +1681,10 @@ void ZLAC8015D_RunWheelTest(void)
         UART_send_string(CONSOLE_UART, "CAN1 initialization failed.\r\n");
         for (;;) {}
     }
-    UART_send_string(CONSOLE_UART, "STA | STP | JOG 2R -10 1.5 1L 20 3. End with CR or LF.\r\n");
+    can2_ready = CAN_ConfigPolling(CAN2, CAN_BITRATE) == CAN_InitStatus_Success;
+    if (!can2_ready) UART_send_string(CONSOLE_UART, "CAN2 initialization failed.\r\n");
+    can2_telemetry = can2_ready;
+    UART_send_string(CONSOLE_UART, "STA | ACC | STP | JOG 2R -10 1.5 1L 20 3. End with CR or LF.\r\n");
     UART_send_string(CONSOLE_UART, "MOV " MOV_ACTIONS " <1..300 RPM>. Send KEEP every 100 ms while driving.\r\n");
     UART_send_string(CONSOLE_UART, "DRV <left RPM> <right RPM>, each -300..300. STP releases both drives.\r\n");
     UART_send_string(CONSOLE_UART, "TRN <left RPM> <right RPM> <0.1 deg/s>: open-loop turn with gyro watchdog.\r\n");
@@ -1429,6 +1693,8 @@ void ZLAC8015D_RunWheelTest(void)
 #endif
 
     for (;;) {
+        if (can2_ready) ServiceCAN2();
+        if (can2_ready) ServiceCan2Telemetry();
         if (TakeInputError()) {
             length = 0u;
             discard_line = true;
@@ -1464,7 +1730,7 @@ void ZLAC8015D_RunWheelTest(void)
             ServiceChassis();
         } else if (chassis_source == CHASSIS_RADIO) {
             CheckDriveStatus();
-        } else {
+        } else if (chassis_source == CHASSIS_IDLE) {
             ServiceJog();
         }
         ServiceFastGyro();
