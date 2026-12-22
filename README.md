@@ -6,6 +6,12 @@
 
 https://github.com/user-attachments/assets/aa25f20a-7cc1-4d25-9e58-d330c2134458
 
+https://github.com/user-attachments/assets/2fb8825d-7714-41e3-8773-4b64c432ea57
+
+<img width="480" alt="46a14f5107fc519335d411132e3575ca" src="https://github.com/user-attachments/assets/e6135271-9eb4-4d0c-aa85-71e396c774ac" />
+
+<img width="480" alt="46d63302b295200788bfc93066ff4ce4" src="https://github.com/user-attachments/assets/c0f4334d-c049-43db-8ec0-44b4f7916eee" />
+
 ## 能做什么
 
 - **用遥控器开**：用一台 TX16S 遥控器，摇杆推得越多车走得越快。斜着推可以边走边转，只左右推就在原地打转。
