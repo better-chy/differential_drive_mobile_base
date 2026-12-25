@@ -21,8 +21,8 @@ constexpr double kDegPerSecondPerCount = 2000.0 / 32768.0;
 constexpr double kGPerCount = 16.0 / 32768.0;
 constexpr double kGravity = 9.80665;
 
-// 现有固件把 CAN2 目标限制在 10 RPM，超过该值需要先改固件。
-constexpr double kFirmwareRpmLimit = 10.0;
+// Unmarked 0x311 replies belong to legacy 10 RPM firmware.
+constexpr double kLegacyRpm = 10.0;
 
 const char * const kWheelJointNames[4] = {
   "wheel_fl_joint", "wheel_rl_joint", "wheel_fr_joint", "wheel_rr_joint"};
@@ -66,13 +66,7 @@ ChassisNode::ChassisNode()
   if (odom_source_ != "encoder" && odom_source_ != "command") {
     throw std::invalid_argument("odom_source must be 'encoder' or 'command'");
   }
-  if (max_rpm_ > kFirmwareRpmLimit) {
-    RCLCPP_WARN(
-      get_logger(),
-      "max_rpm %.1f exceeds the current firmware CAN2 limit of %.1f RPM; "
-      "the STM32 will reject speed frames until its limit is raised",
-      max_rpm_, kFirmwareRpmLimit);
-  }
+  swap_sides_ = declare_parameter<bool>("swap_sides", false);
   if (odom_source_ == "command") {
     RCLCPP_WARN(
       get_logger(),
@@ -142,6 +136,10 @@ const char * ChassisNode::statusText(uint8_t state)
 uint8_t ChassisNode::sendCommand(uint8_t opcode, int16_t left, int16_t right)
 {
   sequence_ = static_cast<uint8_t>(sequence_ + 1);
+  // Adapt the physical drive order only at the CAN boundary.
+  if (swap_sides_) {
+    std::swap(left, right);
+  }
   link_->send(kCommandId, packCommand(opcode, sequence_, session_, left, right));
   return sequence_;
 }
@@ -162,6 +160,18 @@ bool ChassisNode::requestStatus(uint8_t opcode, double timeout, uint8_t & state)
       const bool is_status = unpackStatus(frame, frame_state, frame_sequence, frame_session);
       handleFrame(frame);
       if (is_status && frame_session == session_ && frame_sequence == sequence) {
+        if (opcode == kOpcodeArm && frame_state == kStatusReady) {
+          const bool marked = frame.data[6] == 0x50 && frame.data[7] == 0x46;
+          const double rpm = marked ? readUint16(frame.data, 4) / 10.0 : kLegacyRpm;
+          if (rpm < 0.1 || rpm > 300.0) {
+            sendCommand(kOpcodeStop, 0, 0);
+            state = kStatusRejected;
+            return true;
+          }
+          session_rpm_ = std::min(rpm, max_rpm_);
+          RCLCPP_INFO(get_logger(), "CAN2 wheel limit %.1f RPM (%s)", session_rpm_,
+            marked ? "negotiated" : "legacy");
+        }
         state = frame_state;
         return true;
       }
@@ -286,7 +296,7 @@ void ChassisNode::onCmdVel(const geometry_msgs::msg::Twist::SharedPtr msg)
   }
   const WheelTargets targets = inverseKinematics(
     clampValue(linear, max_linear_), clampValue(angular, max_angular_),
-    wheel_radius_, track_width_, max_rpm_);
+    wheel_radius_, track_width_, session_rpm_);
   target_left_ = targets.left;
   target_right_ = targets.right;
   last_cmd_ = Clock::now();
@@ -326,7 +336,7 @@ void ChassisNode::handleFrame(const CanFrame & frame)
 
   if (unpackQuad(frame, kWheelSpeedId, quad)) {
     for (int i = 0; i < 4; ++i) {
-      wheel_tenths_[i] = quad[i];
+      wheel_tenths_[i] = quad[swap_sides_ ? (i ^ 2) : i];
     }
     wheel_valid_ = 0x0F;
     wheel_time_ = now;
@@ -335,7 +345,7 @@ void ChassisNode::handleFrame(const CanFrame & frame)
 
   if (unpackQuad(frame, kWheelCurrentId, quad)) {
     for (int i = 0; i < 4; ++i) {
-      wheel_current_[i] = quad[i];
+      wheel_current_[i] = quad[swap_sides_ ? (i ^ 2) : i];
     }
     current_valid_ = 0x0F;
     current_time_ = now;

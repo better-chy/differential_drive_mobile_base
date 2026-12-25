@@ -1,0 +1,13 @@
+[Unit]
+Description=Local DNS for the Chassis-AGX captive portal
+After=NetworkManager.service
+PartOf=NetworkManager.service
+StartLimitIntervalSec=30
+StartLimitBurst=5
+
+[Service]
+User=nobody
+NoNewPrivileges=true
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/dev/null --pid-file= --port=1053 --bind-interfaces --listen-address=10.42.0.1 --no-hosts --no-resolv --address=/#/10.42.0.1 --local=/#/
+Restart=on-failure
+RestartSec=2

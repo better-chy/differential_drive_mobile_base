@@ -1,3 +1,5 @@
+> 整体总览请先看 [仓库总 README](../README.md)，手机热点网页入口见 [jetson_chassis_web/README.md](../jetson_chassis_web/README.md)，当前生效限速以 [LIMITS.md](../jetson_chassis_web/LIMITS.md) 为准。本文保留桌面原工程及历史调试记录。
+
 # 项目交接说明（给接手的 Agent / 开发者）
 
 > 生成时间：2026-12-22
@@ -178,7 +180,7 @@ status.stm32_online = status_seen_ && secondsSince(last_status_) <= status_timeo
 
 | 项 | 值 |
 |---|---|
-| 主机名 / IP | `jetson` / `192.168.1.120`（Wi-Fi，mDNS `jetson.local`） |
+| 主机名 | 按目标机配置 |
 | 工作空间 | `~/chassis_ws`（`person_follower` + `chassis_driver` + `chassis_interfaces`） |
 | 源码 | `~/chassis_ws/src/person_follower`（`--symlink-install`） |
 | 模型 | `~/models/yolo11n_fp16.engine`（6.98 MB） |
@@ -187,7 +189,7 @@ status.stm32_online = status_seen_ && secondsSince(last_status_) <= status_timeo
 | systemd | `chassis-can.service`（底盘驱动）、`chassis-web.service`（网页控制端） |
 | CAN 设备 | `/dev/chassis_can` → `ttyCH341USB0`（Waveshare USB-CAN-A，500 kbit/s） |
 
-SSH 连接脚本：`.workbuddy/jetson_ssh.py`（⚠️ 内含明文密码，仅限本地使用，已被 `.gitignore` 排除，不在 Git 仓库中）。
+
 
 ---
 
@@ -215,9 +217,7 @@ SSH 连接脚本：`.workbuddy/jetson_ssh.py`（⚠️ 内含明文密码，仅�
 
 ## 9. 已知遗留 / 可继续做的事
 
-1. **STM32 固件限速**：CAN2 命令限 10 RPM ≈ 0.086 m/s，是当前最严的速度瓶颈。
-   要放开需刷固件（固件源码在本仓库根目录的 `STM32_Code`，
-   CAN2 协议在 `STM32_Code/User/MOTOR_ZLAC8015D/ZLAC8015D_Console.c`）。
+1. **STM32 固件限速（历史记录）**：早期 CAN2 命令限 10 RPM ≈ 0.086 m/s，现最新版固件与 `chassis_driver` 已升级至 174 RPM 并支持使能协商（详见 [LIMITS.md](../jetson_chassis_web/LIMITS.md)）。固件源码位于本仓库根目录 `STM32_Code/User/MOTOR_ZLAC8015D/ZLAC8015D_Console.c`。
 2. **`visualizer.py` 潜在防御性 bug**：`track is None` 时可能异常，运行时暂未触发，未修改。
 3. **`usb_can_a_echo.py`**：发自定义帧 `321#1122` 等 `322#1122` 回声，**TIMEOUT 不能证明链路坏**
    （需要固件专门写回声逻辑）。判断链路请用主动发 `0x310` 的办法。

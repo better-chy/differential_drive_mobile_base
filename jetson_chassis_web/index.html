@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN" class="driving"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10252b">
+<title>AGX · 底盘遥控</title>
+<link rel="stylesheet" href="/ui.css"><script defer src="/ui.js"></script>
+</head><body>
+<main>
+<header>
+<svg width="38" height="38" viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#78edd2"/><path d="M8 27 19 9h3l10 18h-6l-6-11-6 11z" fill="#10272d"/><circle cx="20" cy="25" r="2.6" fill="#10272d"/></svg>
+<div><h1>底盘遥控</h1><small>JETSON AGX　/　ROS 2</small></div>
+<div id="link" class="badge">连接中</div>
+</header>
+<nav aria-label="控制模式"><button id="manual" aria-pressed="true">手动遥控</button><button id="auto" aria-pressed="false">自动跟随</button></nav>
+<div class="layout" id="layout">
+<section class="telemetry">
+<div class="row"><h2>目标速度</h2><span id="mode">已锁定</span></div>
+<div class="numbers">
+<div><small>线速度 <em>m/s</em></small><strong id="linear">—</strong></div>
+<div><small>角速度 <em>rad/s</em></small><strong id="angular">—</strong></div>
+</div>
+<div class="hardware"><span id="usb">ROS 驱动</span><span id="can">CAN 待确认</span></div>
+<div class="wheels">
+<div class="row"><h2>轮速反馈</h2><small>RPM</small></div>
+<div class="axles">
+<div><label>左前</label><b>—</b><label>左后</label><b>—</b></div>
+<svg viewBox="0 0 120 154" width="110" height="144" fill="none" aria-label="底盘俯视图">
+<defs><g id="tire"><rect width="20" height="43" rx="5" fill="#334f56" stroke="#77939a"/><path d="M1 8h18M1 15h18M1 22h18M1 29h18M1 36h18" stroke="#152e35" stroke-width="3"/></g></defs>
+<path d="M15 39h90M15 115h90" stroke="#608088" stroke-width="12"/>
+<use href="#tire" x="3" y="18"/><use href="#tire" x="97" y="18"/><use href="#tire" x="3" y="94"/><use href="#tire" x="97" y="94"/>
+<rect x="30" y="9" width="60" height="136" rx="12" fill="#27434b" stroke="#66858d"/>
+<rect x="36" y="16" width="48" height="122" rx="8" stroke="#48666e"/>
+<path d="m50 40 10-11 10 11M50 50l10-11 10 11" stroke="#78edd2" stroke-width="3" stroke-linecap="round"/>
+<path d="M46 101h28M46 110h28M46 119h28" stroke="#142b31" stroke-width="4" stroke-linecap="round"/></svg>
+<div><label>右前</label><b>—</b><label>右后</label><b>—</b></div>
+</div><small id="feedback">等待编码器数据</small>
+</div>
+</section>
+<section class="control">
+<div id="manualPanel">
+<div class="limits"><span>速度上限</span><div id="limits"><button data-n="25" class="chosen">低速</button><button data-n="50">中速</button><button data-n="100">全速</button></div><small id="max">0.38 m/s</small></div>
+<div id="pad" aria-label="方向摇杆">
+<svg viewBox="0 0 300 300" fill="none">
+<circle cx="150" cy="150" r="144" stroke="#395960" stroke-width="1.5"/>
+<circle cx="150" cy="150" r="134" stroke="#527178" stroke-width="6" stroke-dasharray="1.5 7.27"/>
+<circle cx="150" cy="150" r="92" stroke="#37575e" stroke-dasharray="3 5"/>
+<path d="M150 58v184M58 150h184" stroke="#38585f"/>
+<circle cx="150" cy="150" r="63" stroke="#416069"/>
+<path d="m142 39 8-8 8 8m-16 222 8 8 8-8M39 142l-8 8 8 8m222-16 8 8-8 8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg><div id="stick"><span></span></div></div>
+<button id="reverse" type="button" disabled>按住低速倒车 · 松手停</button>
+</div>
+<div id="followPanel" hidden>
+<div class="row"><h2 id="tracking">等待启动</h2><small id="fps">— FPS</small></div>
+<div class="views">
+<figure><canvas width="424" height="240" id="raw"></canvas><figcaption>相机原图</figcaption><span>等待相机</span></figure>
+<figure><canvas width="424" height="240" id="debug"></canvas><figcaption>目标识别</figcaption><span>等待识别</span></figure>
+</div>
+<div class="row readout"><span id="range">距离 —</span><span id="bearing">偏角 —</span><span id="reason">未运行</span></div>
+<button id="preview" disabled>打开预览并拍照</button>
+<div id="photos" hidden>
+  <button id="front" disabled><img hidden alt="正面照"><span>拍正面</span></button>
+  <button id="back" disabled><img hidden alt="背面照"><span>拍背面</span></button>
+</div>
+<small id="photoTip" role="status">开始前请用小车相机拍一张正面照和一张背面照。</small>
+<fieldset id="settings" disabled>
+<label>前进限速 <input id="speed" type="range" min="2" max="110" value="110"><output for="speed"></output></label>
+<label>跟随距离 <input id="distance" type="range" min="100" max="200" step="5" value="125"><output for="distance"></output></label>
+<label>转向限速 <input id="turn" type="range" min="10" max="60" step="5" value="60"><output for="turn"></output></label>
+</fieldset>
+<small>预览时可调参。停车并锁定后清除本次照片。</small>
+</div>
+<p role="status" id="hint">正在连接底盘</p>
+<div class="actions">
+<button id="arm" disabled>启用控制</button>
+<button hidden id="follow" disabled>开始跟随</button>
+<button id="stop" disabled><i></i>停车并锁定</button>
+</div>
+</section>
+</div>
+<footer><span id="tip">从中心拖动 · 松手回零 · 空格停车</span><span id="sim">CHASSIS / 01</span></footer>
+</main></body></html>

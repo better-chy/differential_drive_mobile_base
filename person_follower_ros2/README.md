@@ -1,3 +1,5 @@
+> 整体总览请先看 [仓库总 README](../README.md)，手机热点网页入口见 [jetson_chassis_web/README.md](../jetson_chassis_web/README.md)，当前生效限速以 [LIMITS.md](../jetson_chassis_web/LIMITS.md) 为准。本文保留桌面原工程部署及历史调试记录。
+
 # person_follower_ros2
 
 四轮差速底盘的 **视觉自动寻人跟随** ROS 2 Foxy 独立功能包（**Orbbec Gemini 305 + YOLO11 TensorRT + `chassis_driver`**，面向 Jetson AGX Xavier / Ubuntu 20.04 / L4T R35.7.0）。
@@ -72,7 +74,7 @@ person_follower_ros2/
 pip install ultralytics onnx
 
 # 2) 切到本项目根目录后再导出（注意：脚本在 scripts/ 下，不是 person_follower_ros2\scripts\）
-cd <仓库目录>\person_follower_ros2
+cd .\person_follower_ros2
 python scripts\export_yolo11_onnx.py --weights yolo11n.pt --imgsz 640 --opset 13 --output yolo11n.onnx
 ```
 
@@ -305,6 +307,8 @@ ros2 service call /person_follower/relock std_srvs/srv/Trigger "{}"
 ### 阶段 3：户外去快递站提速配置（重要！）
 
 当前 `chassis_ros2_sdk` 默认把 CAN2 限速压在 **10 RPM（约 0.086 m/s）**，仅适合台架测试，户外跟人正常行走（0.5–0.9 m/s）前需同步修改两处：
+
+> 注：最新版固件和 `chassis.yaml` 已将 CAN2 上限提升至 **174 RPM（约 1.50 m/s）** 并支持使能自动协商，详见 [`../jetson_chassis_web/LIMITS.md`](../jetson_chassis_web/LIMITS.md)。下方保留早期 10 RPM 台架版提速步骤作参考。
 
 1. **STM32 固件** `STM32_Code/User/MOTOR_ZLAC8015D/ZLAC8015D_Console.c`：
    ```c

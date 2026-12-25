@@ -58,6 +58,8 @@ private:
   // 参数
   double wheel_radius_{0.0825};
   double track_width_{0.45};
+  bool swap_sides_{false};
+  double session_rpm_{10.0};
   double max_rpm_{10.0};
   double max_linear_{0.08};
   double max_angular_{0.6};

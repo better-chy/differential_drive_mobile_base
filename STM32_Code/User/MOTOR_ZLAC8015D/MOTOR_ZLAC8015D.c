@@ -490,6 +490,23 @@ static bool WaitForState(uint8_t node, uint8_t axes, uint16_t expected)
     return false;
 }
 
+/* ZLAC8015D V4: both S-curve profile times are U32 milliseconds. */
+#define VELOCITY_ACCEL_TIME_MS 500u
+#define VELOCITY_DECEL_TIME_MS 250u
+
+static bool SetVelocityProfileTimes(uint8_t node)
+{
+    uint8_t axis;
+
+    for (axis = ZLAC8015D_LEFT; axis <= ZLAC8015D_RIGHT; ++axis) {
+        if (!WriteObject(node, 0x6083u, axis, 4u, VELOCITY_ACCEL_TIME_MS) ||
+            !WriteObject(node, 0x6084u, axis, 4u, VELOCITY_DECEL_TIME_MS)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 ZLAC8015D_EnableResult ZLAC8015D_EnableVelocity(uint8_t node, uint8_t axes,
                                               uint16_t requested_rpm,
                                               uint16_t *units_per_rpm)
@@ -515,6 +532,7 @@ ZLAC8015D_EnableResult ZLAC8015D_EnableVelocity(uint8_t node, uint8_t axes,
         !ReadObject(node, AXIS_CONTROL_MODE, 0u, 2u, &mode) || mode != 0u ||
         !WriteObject(node, MODE_COMMAND, 0u, 1u, 3u) ||
         !ReadObject(node, MODE_DISPLAY, 0u, 1u, &mode) || mode != 3u ||
+        !SetVelocityProfileTimes(node) ||
         !ZLAC8015D_SetVelocity(node, ZLAC8015D_LEFT, 0) ||
         !ZLAC8015D_SetVelocity(node, ZLAC8015D_RIGHT, 0)) {
         return ZLAC8015D_NOT_ENABLED;

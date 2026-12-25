@@ -1,0 +1,28 @@
+#!/bin/sh
+# NetworkManager dispatcher. Keep the portal local to the robot AP.
+[ "$1" = wlan0 ] && [ "$CONNECTION_ID" = Chassis-AGX ] || exit 0
+action="$2"
+rule() {
+  table="$1"; chain="$2"; shift 2
+  iptables -w -t "$table" -D "$chain" "$@" 2>/dev/null || :
+  if [ "$action" = up ]; then iptables -w -t "$table" -I "$chain" 1 "$@"; fi
+}
+case "$action" in
+  up|down)
+    rule filter FORWARD -i wlan0 -s 10.42.0.0/24 -j DROP
+    rule filter INPUT -i wlan0 -d 10.42.0.1 -j DROP
+    rule filter INPUT -i wlan0 -d 10.42.0.1 -p udp --dport 67 -j ACCEPT
+    rule filter INPUT -i wlan0 -d 10.42.0.1 -p tcp --dport 8080 -j ACCEPT
+    rule filter INPUT -i wlan0 -d 10.42.0.1 -p icmp -j ACCEPT
+    for proto in udp tcp; do
+      rule filter INPUT -i wlan0 -s 10.42.0.0/24 -d 10.42.0.1 -p "$proto" --dport 1053 -j ACCEPT
+      rule nat PREROUTING -i wlan0 -s 10.42.0.0/24 -d 10.42.0.1 -p "$proto" --dport 53 -j REDIRECT --to-ports 1053
+    done
+    rule nat PREROUTING -i wlan0 -s 10.42.0.0/24 -d 10.42.0.1 -p tcp --dport 80 -j REDIRECT --to-ports 8080
+    if [ "$action" = up ]; then
+      systemctl --no-block restart chassis-portal-dns.service
+    else
+      systemctl --no-block stop chassis-portal-dns.service
+    fi
+    ;;
+esac

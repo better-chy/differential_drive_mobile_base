@@ -44,7 +44,7 @@
 #define CAN_BITRATE 500000u
 #define CAN2_COMMAND_ID 0x310u
 #define CAN2_STATUS_ID 0x311u
-#define CAN2_MAX_TENTHS_RPM 100
+#define CAN2_MAX_TENTHS_RPM 1740
 /* Telemetry uplink for the ROS 2 driver. See docs/API_SPEC.md appendix A.2. */
 #define CAN2_WHEEL_SPEED_ID 0x312u
 #define CAN2_WHEEL_CURRENT_ID 0x313u
@@ -1250,6 +1250,21 @@ static void ReplyCAN2(uint8_t status, uint8_t seq, uint16_t session)
     reply.Data[1] = seq;
     reply.Data[2] = (uint8_t)session;
     reply.Data[3] = (uint8_t)(session >> 8);
+    /* Advertise the common wheel limit only after both drives are enabled.
+     * Legacy peers ignore these reserved bytes. 0x50,0x46 mark this extension. */
+    if (status == CAN2_READY) {
+        uint16_t limit = CAN2_MAX_TENTHS_RPM;
+        unsigned int drive;
+        for (drive = 0u; drive < DRIVE_COUNT; ++drive) {
+            if (chassis_max_rpm[drive] < limit / TENTHS_PER_RPM) {
+                limit = (uint16_t)(chassis_max_rpm[drive] * TENTHS_PER_RPM);
+            }
+        }
+        reply.Data[4] = (uint8_t)limit;
+        reply.Data[5] = (uint8_t)(limit >> 8);
+        reply.Data[6] = 0x50u;
+        reply.Data[7] = 0x46u;
+    }
     CAN_Transmit(CAN2, &reply);
 }
 

@@ -1,6 +1,6 @@
 # 四轮差速移动底盘
 
-这是一台用 STM32 控制的四轮小车底盘。四个轮子都是轮毂电机，没有转向机构，转弯靠左右两侧轮子转速不一样。它可以用航模遥控器开，也可以在电脑、浏览器或安卓手机上用摇杆开；接上 Jetson 后还能作为 ROS 2 底盘使用，并用深度相机自动跟人走。
+这是一台用 STM32 控制的四轮小车底盘。四个轮子都是轮毂电机，没有转向机构，转弯靠左右两侧轮子转速不一样。它可以用航模遥控器开，也可以在电脑、浏览器或安卓手机上用摇杆开；接上 Jetson 后还能作为 ROS 2 底盘使用，并支持手机连热点网页遥控和深度相机自动跟人。
 
 <img width="480" alt="底盘实物" src="https://github.com/user-attachments/assets/6649d433-1df2-4375-9aaf-359899262d0a" />
 
@@ -19,7 +19,8 @@ https://github.com/user-attachments/assets/2fb8825d-7714-41e3-8773-4b64c432ea57
 - **实时看车的状态**：网页上能看到车身姿态的 3D 模型、四个电机的电流和实际转速。
 - **单独调一个轮子**：串口发一条命令就能让任意一个轮子按指定转速转几秒，装车和排查故障时很方便。
 - **当 ROS 2 底盘用**：Jetson 通过 USB-CAN-A 接到主控的 CAN2，[chassis_ros2_sdk](chassis_ros2_sdk/README.md) 提供标准的 `/cmd_vel`、`/odom`、`/imu/data`、TF 和底盘状态，可以直接接建图导航。
-- **自动跟人**：[person_follower_ros2](person_follower_ros2/README.md) 用 Orbbec Gemini 305 深度相机 + YOLO11n（TensorRT FP16）识别并锁定前方的人，保持距离跟着走，已在实车上跑通。
+- **手机热点网页遥控 & 自动跟人**：[jetson_chassis_web](jetson_chassis_web/README.md) 在 Jetson 上提供手机网页入口，支持三档遥控（最高 1.50 m/s）与低速倒车，以及正背面拍照锁定、深度匹配、遮挡停车的自动跟随（最高 1.10 m/s）。
+- **桌面独立跟人**：[person_follower_ros2](person_follower_ros2/README.md) 是底层 ROS 2 视觉跟随包（Orbbec Gemini 305 + YOLO11n TensorRT FP16），也可直接在 Jetson 桌面一键启动测试与调参。
 
 ## 安全设计
 
@@ -31,7 +32,8 @@ https://github.com/user-attachments/assets/2fb8825d-7714-41e3-8773-4b64c432ea57
 - **松手慢慢停**：在网页上松开摇杆后，车在 0.32 秒内平滑减速到零，不会急刹。
 - **同一时间只听一个人的**：遥控器、电脑（串口/网页）和 ROS（CAN2）不能同时控制，正在控制的一方停车后，另一方才能接手。因为故障或遥控数据异常停车后，必须先把摇杆回中一次才能重新开，避免车自己再动起来。
 - **原地转圈时盯着陀螺仪**：陀螺仪 0.3 秒没有读数就停车。
-- **ROS 端先限速**：固件把 CAN2 下发的轮速限制在 10 RPM（约 0.086 m/s），超限的目标会被拒绝并停车。要提速需要同时改固件 `CAN2_MAX_TENTHS_RPM` 和驱动参数，见 [person_follower_ros2/README.md](person_follower_ros2/README.md) “阶段 3”。
+- **ROS / CAN2 限速自动协商**：最新固件把 CAN2 轮速上限提升到 **174 RPM**（约 1.50 m/s，速度模式加速 500 ms、减速 250 ms），每次使能通过 `0x311` 应答回报两台驱动器与 CAN2 的共同上限，`chassis_driver` 取配置与回报值中的较小值（未带协商标记的旧固件按 10 RPM 兜底）；超限目标会被拒绝并停车。全链路限速核对见 [LIMITS.md](jetson_chassis_web/LIMITS.md)。
+- **网页端互斥与断线说明**：手机网页手动与自动模式互斥，切换前须先“停车并锁定”；自动跟随时目标不确定或前方有障碍会自动停车。进入自动跟随后由 Jetson 独立控制，手机断线不会停车，现场务必保留硬件急停。
 
 ## 系统组成
 
@@ -40,6 +42,7 @@ flowchart LR
     RC["TX16S 遥控器"] -->|"SBUS · USART2"| MCU["STM32F407 主控"]
     PC["电脑 / 浏览器 / 安卓手机"] -->|"串口 UART4 · 115200"| MCU
     CAM["Orbbec Gemini 305 深度相机"] -->|"USB 3.0"| JET["Jetson AGX Xavier · ROS 2 Foxy"]
+    PHONE["手机网页 · Chassis-AGX 热点"] <-->|"HTTP / WebSocket · 8080"| JET
     JET -->|"USB"| UCAN["USB-CAN-A"]
     UCAN <-->|"CAN2 · 500 kbit/s"| MCU
     IMU["JY901P 姿态传感器"] -->|"I²C1"| MCU
@@ -78,8 +81,9 @@ flowchart LR
 | [ChassisControlWeb](ChassisControlWeb/README.md) | 网页控制端，打开就能用，不用安装。有虚拟摇杆、姿态显示和电机数据 |
 | [ChassisControlAndroid](ChassisControlAndroid) | 安卓 App，把网页控制端打包进去，通过 USB 串口连接底盘 |
 | [STM32_Code/tests](STM32_Code/tests) | 在电脑上运行的测试，不接硬件也能测控制逻辑 |
-| [chassis_ros2_sdk](chassis_ros2_sdk/README.md) | ROS 2 Foxy 底盘 SDK：`chassis_driver`（C++ 驱动节点）、`chassis_interfaces`（状态消息）、`chassis_description`（URDF / TF），接口规范见 [API_SPEC.md](chassis_ros2_sdk/docs/API_SPEC.md) |
-| [person_follower_ros2](person_follower_ros2/README.md) | 视觉自动跟人功能包：检测、锁人跟踪、深度测距、差速控制，以及一键测试脚本。设计见 [DESIGN.md](person_follower_ros2/docs/DESIGN.md)，调参见 [TUNING.md](person_follower_ros2/docs/TUNING.md)，交接说明见 [HANDOVER.md](person_follower_ros2/HANDOVER.md) |
+| [chassis_ros2_sdk](chassis_ros2_sdk/README.md) | ROS 2 Foxy 底盘 SDK：`chassis_driver`（C++ 驱动节点，支持左右侧映射与 CAN2 限速协商）、`chassis_interfaces`（状态消息）、`chassis_description`（URDF / TF），接口规范见 [API_SPEC.md](chassis_ros2_sdk/docs/API_SPEC.md) |
+| [jetson_chassis_web](jetson_chassis_web/README.md) | Jetson 手机热点网页遥控与自动跟随网关：三档手动摇杆、正背面拍照锁定跟随、热点自动弹窗与离线仿真验证，全链路限速见 [LIMITS.md](jetson_chassis_web/LIMITS.md) |
+| [person_follower_ros2](person_follower_ros2/README.md) | 视觉自动跟人 ROS 2 功能包：检测、锁人跟踪、深度测距、差速控制及桌面一键测试脚本。设计见 [DESIGN.md](person_follower_ros2/docs/DESIGN.md)，调参见 [TUNING.md](person_follower_ros2/docs/TUNING.md)，历史交接见 [HANDOVER.md](person_follower_ros2/HANDOVER.md) |
 
 ## 怎么跑起来
 
@@ -129,7 +133,7 @@ flowchart LR
 
 ## 用 ROS 2 控制（Jetson）
 
-固件里已经包含 CAN2 协议：`0x310` 接收速度命令、`0x311` 回应答，并周期上报 `0x312`–`0x316`（四轮轮速、四轮电流、JY901P 角度/角速度/加速度）。烧录本仓库的固件后，把 [chassis_ros2_sdk](chassis_ros2_sdk) 里的三个包拷到 Jetson 的 `~/chassis_ws/src`：
+固件里已经包含 CAN2 协议：`0x310` 接收速度命令、`0x311` 回应答（附带共同轮速上限协商字段，最高 174 RPM），并周期上报 `0x312`–`0x316`（四轮轮速、四轮电流、JY901P 角度/角速度/加速度）。[chassis.yaml](chassis_ros2_sdk/chassis_driver/config/chassis.yaml) 默认开启 `swap_sides: true`（在 CAN 边界适配 1 号驱动器在右侧的接线）、`max_rpm: 174.0`、`max_linear_speed: 1.5`。烧录本仓库最新固件后，把 [chassis_ros2_sdk](chassis_ros2_sdk) 里的三个包拷到 Jetson 的 `~/chassis_ws/src`：
 
 ```bash
 cd ~/chassis_ws
@@ -158,13 +162,35 @@ udev 规则、参数、状态码和标定流程见 [chassis_ros2_sdk/README.md](
 
 ## 自动跟人
 
-[person_follower_ros2](person_follower_ros2/README.md) 订阅深度相机的彩色和深度图，用 YOLO11n 找人、锁定正前方的人，融合深度和检测框估计距离，再用 PD 控制器发 `/cmd_vel` 给 `chassis_driver`。人走远了就跟上，靠太近、前方有障碍或人走出画面就平稳停车。
+自动跟人有**手机热点网页**和**Jetson 桌面独立运行**两条入口，底层共享 [person_follower_ros2](person_follower_ros2/README.md) 的视觉检测、深度测距与差速控制模块。
 
-部署大致分三步，详细步骤见它的 README：
+**通用准备**（两路入口都需要，模型权重不入库）：
 
-1. 在 Windows 电脑上用 [export_yolo11_onnx.py](person_follower_ros2/scripts/export_yolo11_onnx.py) 导出 `yolo11n.onnx`（模型文件不入库）。
-2. 在 Jetson 上用 [build_trt_engine_jetson.sh](person_follower_ros2/scripts/build_trt_engine_jetson.sh) 编成 FP16 TensorRT 引擎，用 [install_orbbec_ros2_foxy.sh](person_follower_ros2/scripts/install_orbbec_ros2_foxy.sh) 装相机驱动。
-3. 把 `person_follower` 包拷到 `~/chassis_ws/src` 编译，用一键脚本 [follow_test.sh](person_follower_ros2/scripts/follow_test.sh) 测试：
+1. 在 Windows 电脑上用 [export_yolo11_onnx.py](person_follower_ros2/scripts/export_yolo11_onnx.py) 导出 `yolo11n.onnx`。
+2. 在 Jetson 上用 [build_trt_engine_jetson.sh](person_follower_ros2/scripts/build_trt_engine_jetson.sh) 编成 `~/models/yolo11n_fp16.engine`，并用 [install_orbbec_ros2_foxy.sh](person_follower_ros2/scripts/install_orbbec_ros2_foxy.sh) 安装 Orbbec Gemini 305 驱动。
+3. 把 `person_follower_ros2/person_follower` 与 `chassis_ros2_sdk` 中的三个包拷到 `~/chassis_ws/src` 编译。
+
+### 方式一：手机热点网页（推荐，支持遥控 + 拍照锁人跟随）
+
+把 [jetson_chassis_web](jetson_chassis_web) 拷到 Jetson 的 `~/jetson_chassis_web/`，配置好 `Chassis-AGX` 热点（`wlan0`，共享地址 `10.42.0.1/24`）后，在两个终端分别启动底盘驱动和网页网关（脚本内置 `ROS_DOMAIN_ID=67` 和 `ROS_LOCALHOST_ONLY=1`）：
+
+```bash
+bash ~/jetson_chassis_web/start.sh driver
+bash ~/jetson_chassis_web/start.sh web
+```
+
+手机连接 `Chassis-AGX` 热点后会自动弹窗，也可直接在浏览器打开 `http://10.42.0.1:8080/`：
+
+- **手动遥控**：三档限速（0.375 / 0.75 / 1.50 m/s），支持摇杆向下倒车或“按住低速倒车”按钮。
+- **自动跟随**：点击“打开预览并拍照”，在车前 1.5–2 m 处分别拍正面和背面，确认缩略图和周围安全后点击“开始跟随”。支持前进限速 0.02–1.10 m/s、目标距离 1.00–2.00 m、转向限速 0.10–0.60 rad/s；目标不确定或前方遮挡自动停车，连续 5 帧确认后恢复。
+
+热点自动弹窗配置（`hotspot-filter`、`chassis-portal-dns.service`）、隔离仿真验证（`simulate.py`）和完整限速核对见 [jetson_chassis_web/README.md](jetson_chassis_web/README.md) 与 [LIMITS.md](jetson_chassis_web/LIMITS.md)。
+
+### 方式二：Jetson 桌面独立运行（调试与调参）
+
+> 运行桌面实机验证前，请先停车并停止 `chassis-web.service` 及其驱动，避免相机和 `/cmd_vel` 冲突。
+
+使用一键脚本 [follow_test.sh](person_follower_ros2/scripts/follow_test.sh) 测试：
 
 ```bash
 ~/Desktop/follow_test.sh test      # 不启底盘，只验证相机、检测、锁人和测距
@@ -172,7 +198,7 @@ udev 规则、参数、状态码和标定流程见 [chassis_ros2_sdk/README.md](
 ~/Desktop/follow_test.sh monitor   # 节点已在运行时，只开 rviz2 和状态输出
 ```
 
-实测视觉帧率 26–32 FPS（开着 rviz2）。第一次实车跟随一定要先把车架空试一遍。参数都在 [follower.yaml](person_follower_ros2/person_follower/config/follower.yaml)，改完要重启节点。
+实测视觉帧率 26–32 FPS（开着 rviz2）。第一次实车跟随一定要先把车架空试一遍。桌面独立模式参数在 [follower.yaml](person_follower_ros2/person_follower/config/follower.yaml)（默认线速上限 0.60 m/s，改完要重启节点）；离线单元测试可在 `person_follower_ros2/person_follower` 下执行 `python -m pytest test`。
 
 ## 其他
 

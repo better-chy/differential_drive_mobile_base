@@ -12,11 +12,13 @@ chassis_driver:
     # 标定值通常大于物理轮距 0.45 m。
     track_width: 0.45
 
-    # 允许下发的最大轮速（RPM）。现有固件 CAN2 上限为 10 RPM。
-    max_rpm: 10.0
+    # Drive 1 is physically on the right. Swap commands and feedback together.
+    swap_sides: true
+    # Upper bound; each enable negotiates the STM32 cap (legacy: 10 RPM).
+    max_rpm: 174.0
 
     # /cmd_vel 线速度与角速度限幅（m/s、rad/s）。
-    max_linear_speed: 0.08
+    max_linear_speed: 1.5
     max_angular_speed: 0.6
 
     # 看门狗：超过该时间没有新的 /cmd_vel 或状态帧就请求停车并解除使能。
